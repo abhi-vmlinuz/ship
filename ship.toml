@@ -1,0 +1,30 @@
+name = 'ship'
+forge = 'github'
+owner = 'abhi-vmlinuz'
+repo = 'ship'
+
+[build]
+adapter = 'go'
+command = ''
+asset = ''
+targets = ['linux/amd64', 'linux/arm64']
+env = []
+bins = ['ship=github.com/abhi-vmlinuz/ship']
+
+[version]
+ldflags = ''
+
+[[version.files]]
+path = 'internal/adapter/testdata/goproj/version.go'
+pattern = "\nconst Version = \"{{version}}\""
+
+[[version.files]]
+path = 'internal/cli/cli.go'
+pattern = 'var Version = "{{version}}"'
+
+[payload]
+files = ['man/', 'completions/']
+install = ''
+
+[sign]
+key = ''
