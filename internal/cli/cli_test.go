@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,7 @@ func TestRunVersion(t *testing.T) {
 	if code := Run([]string{"--version"}, &out, &errb); code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
-	if got := out.String(); got != "ship dev\n" {
+	if got, want := out.String(), fmt.Sprintf("ship %s\n", Version); got != want {
 		t.Fatalf("stdout = %q", got)
 	}
 }

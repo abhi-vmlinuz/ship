@@ -14,7 +14,7 @@ type Signer struct {
 }
 
 func (s Signer) Sign(ctx context.Context, file string) error {
-	out, err := exec.CommandContext(ctx, "minisign", "-S", "-s", s.Key, "-m", file).CombinedOutput()
+	out, err := exec.CommandContext(ctx, "minisign", "-S", "-s", s.Key, "-m", file, "-x", file+".minisig").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("minisign sign: %v: %s", err, out)
 	}
@@ -22,7 +22,7 @@ func (s Signer) Sign(ctx context.Context, file string) error {
 }
 
 func (s Signer) Verify(ctx context.Context, file string) error {
-	out, err := exec.CommandContext(ctx, "minisign", "-V", "-p", s.PublicKey, "-m", file, "-x", file+".minisig").CombinedOutput()
+	out, err := exec.CommandContext(ctx, "minisign", "-V", "-P", s.PublicKey, "-m", file, "-x", file+".minisig").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("minisign verify: %v: %s", err, out)
 	}

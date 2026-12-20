@@ -38,6 +38,9 @@ func TestSignInvokesMinisign(t *testing.T) {
 	if !strings.Contains(string(b), "-S") || !strings.Contains(string(b), f) {
 		t.Fatalf("log = %q", b)
 	}
+	if !strings.Contains(string(b), "-x "+f+".minisig") {
+		t.Fatalf("signature name not pinned: %q", b)
+	}
 }
 
 func TestSignErrorPropagates(t *testing.T) {

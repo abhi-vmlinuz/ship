@@ -18,7 +18,15 @@ func TestReleaseEndToEnd(t *testing.T) {
 	t.Setenv("SHIP_LOCAL_DIR", dist)
 
 	binDir := t.TempDir()
-	script := "#!/bin/sh\nfor last; do :; done\necho fake > \"$last.minisig\"\n"
+	script := `#!/bin/sh
+sig=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-x" ]; then sig="$a"; fi
+  prev="$a"
+done
+echo fake > "$sig"
+`
 	os.WriteFile(filepath.Join(binDir, "minisign"), []byte(script), 0o755)
 	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
 
