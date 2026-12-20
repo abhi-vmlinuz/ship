@@ -4,6 +4,7 @@ import (
 	"context"
 	"debug/elf"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
@@ -29,6 +30,9 @@ func TestGoDetect(t *testing.T) {
 	}
 	if len(d.Bins) != 1 {
 		t.Fatalf("bins = %v", d.Bins)
+	}
+	if len(d.VersionSources) != 1 || !strings.Contains(d.VersionSources[0].Pattern, "{{version}}") {
+		t.Fatalf("version sources = %+v", d.VersionSources)
 	}
 }
 

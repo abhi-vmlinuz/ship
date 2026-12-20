@@ -22,8 +22,8 @@ func (goAdapter) DefaultTargets() []Target {
 }
 
 var (
-	goVersionRE   = regexp.MustCompile(`(?m)^s*(?:const|var)s+[Vv]ersions*=s*"([^"]+)"`)
-	makeLdflagsRE = regexp.MustCompile(`-Xs+[w./]+(?:version|Version)=[^s"']+`)
+	goVersionRE   = regexp.MustCompile(`(?m)^\s*(?:const|var)\s+[Vv]ersion\s*=\s*"([^"]+)"`)
+	makeLdflagsRE = regexp.MustCompile(`-X\s+[\w./]+(?:version|Version)=[^\s"']+`)
 )
 
 func (goAdapter) Detect(dir string) (*Detection, bool) {
