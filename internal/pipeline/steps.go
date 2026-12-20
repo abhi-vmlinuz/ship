@@ -110,6 +110,7 @@ func BumpStep() Step {
 			if err := version.BumpIn(filepath.Join(rc.Project.Path, vf.Path), vf.Section, vf.Pattern, rc.Version); err != nil {
 				return err
 			}
+			logf(rc, "bumped %s to %s\n", vf.Path, rc.Version)
 		}
 		if rc.NoCommit {
 			return nil
@@ -151,6 +152,9 @@ func BuildStep() Step {
 				return err
 			}
 			rc.Artifacts[t.String()] = arts
+			for _, a := range arts {
+				logf(rc, "built %s for %s\n", a.Name, t)
+			}
 		}
 		return nil
 	}}
@@ -230,6 +234,7 @@ func PackageStep() Step {
 				if err := artifact.Archive(dest, root, entries); err != nil {
 					return err
 				}
+				logf(rc, "packaged %s\n", filepath.Base(dest))
 				rc.Assets = append(rc.Assets, dest)
 			}
 		}
@@ -266,6 +271,7 @@ func SignStep() Step {
 		if err := s.Sign(ctx, path); err != nil {
 			return err
 		}
+		logf(rc, "signed checksums.txt\n")
 		rc.Assets = append(rc.Assets, path, path+".minisig")
 		if rc.Journal != nil {
 			rc.Journal.Assets = rc.Assets
@@ -299,6 +305,7 @@ func TagStep() Step {
 		if out, err := gitRun(dir, "push", "origin", rc.Tag); err != nil {
 			return fmt.Errorf("git push tag: %v: %s", err, out)
 		}
+		logf(rc, "tagged and pushed %s\n", rc.Tag)
 		return nil
 	}}
 }
@@ -332,7 +339,9 @@ func PublishStep() Step {
 			if err := rc.Provider.UploadAsset(ctx, rc.Project.Owner, rc.Project.Repo, rc.Tag, a); err != nil {
 				return err
 			}
+			logf(rc, "uploaded %s\n", filepath.Base(a))
 		}
+		logf(rc, "published %s (%d assets)\n", rc.Tag, len(rc.Assets))
 		return nil
 	}}
 }

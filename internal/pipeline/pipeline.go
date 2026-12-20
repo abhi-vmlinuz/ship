@@ -69,16 +69,21 @@ func (r *Runner) Run(ctx context.Context, rc *Context) error {
 		return fmt.Errorf("pipeline: no journal")
 	}
 	rc.Journal = j
-	for _, s := range r.Steps {
+	total := len(r.Steps)
+	for i, s := range r.Steps {
+		label := fmt.Sprintf("[%d/%d] %s", i+1, total, s.Name)
 		if r.Resume && j.Steps[s.Name].Status == StatusDone {
+			logf(rc, "%s skipped (done)\n", label)
 			continue
 		}
+		start := time.Now()
 		save := func() error {
 			if rc.DryRun {
 				return nil
 			}
 			return j.Save(j.path)
 		}
+		logf(rc, "%s\n", label)
 		st := StepState{Status: StatusRunning, StartedAt: time.Now().Format(time.RFC3339)}
 		j.Steps[s.Name] = st
 		if err := save(); err != nil {
@@ -91,8 +96,10 @@ func (r *Runner) Run(ctx context.Context, rc *Context) error {
 			st.Error = err.Error()
 			j.Steps[s.Name] = st
 			_ = save()
+			logf(rc, "%s failed: %v\n", label, err)
 			return fmt.Errorf("%s: %w", s.Name, err)
 		}
+		logf(rc, "%s ok (%s)\n", label, time.Since(start).Round(time.Millisecond))
 		st.Status = StatusDone
 		j.Steps[s.Name] = st
 		if err := save(); err != nil {
