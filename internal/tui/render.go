@@ -379,8 +379,17 @@ func (m Model) viewRun(w, h int) string {
 		lines = append(lines, l)
 	}
 	logH := bodyH - mainH
-	logLines := m.logTail(logH - 2)
-	lines = append(lines, box("live logs", logLines, w, logH)...)
+	logW := w * 3 / 5
+	notesW := w - logW
+	var notesLines []string
+	if m.Run != nil {
+		notesLines = m.Run.Notes
+	}
+	logBox := box("live logs", m.logTail(logH-2), logW, logH)
+	notesBox := box("release notes", notesLines, notesW, logH)
+	for i := 0; i < logH; i++ {
+		lines = append(lines, logBox[i]+notesBox[i])
+	}
 	lines = append(lines, m.footer(w))
 	if len(lines) > h {
 		lines = lines[:h]

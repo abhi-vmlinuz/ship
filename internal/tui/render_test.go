@@ -67,6 +67,21 @@ func TestHeaderShowsJob(t *testing.T) {
 	}
 }
 
+func TestRunScreenShowsNotesAndTargets(t *testing.T) {
+	m := sized(withProjects("x"), 100, 30)
+	m.Screen = ScreenRun
+	m.Run = NewRunView("x", "v0.1.1", []string{"linux/amd64"}, []string{"path /p/x"})
+	m.Run.Apply("[1/7] preflight ok (12ms)")
+	m.Run.Apply("built x for linux/amd64")
+	m.Run.Notes = []string{"## What changed", "- feat: notes"}
+	out := plain(m.View())
+	for _, want := range []string{"pipeline steps", "preflight", "build targets", "linux/amd64", "release notes", "feat: notes", "live logs", "context", "path /p/x"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 func TestReleaseFormModal(t *testing.T) {
 	m := sized(withProjects("x"), 80, 24)
 	m.Form = newReleaseForm(m.Projects[0])
