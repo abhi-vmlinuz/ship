@@ -190,8 +190,8 @@ func TestReleaseFormStartsJobWithOptions(t *testing.T) {
 	if m.Form != nil {
 		t.Fatal("form should close")
 	}
-	if m.Screen != ScreenRun || m.Run == nil {
-		t.Fatalf("screen = %v run = %+v", m.Screen, m.Run)
+	if m.Run == nil {
+		t.Fatalf("run = %+v", m.Run)
 	}
 	spec := effects[0].(StartJob).Spec
 	if !spec.Draft || spec.Bump != "patch" {
@@ -288,24 +288,36 @@ func TestRunViewTracksSteps(t *testing.T) {
 	}
 }
 
-func TestRunScreenKeys(t *testing.T) {
+func TestAbortWhileJobRuns(t *testing.T) {
 	m := withProjects("x")
 	m, _ = m.Update(key('r'))
 	m, _ = m.Update(key('R'))
-	m, _ = m.Update(KeyMsg{Type: KeyEsc})
-	if m.Screen != ScreenDashboard || m.Run == nil {
-		t.Fatalf("screen = %v", m.Screen)
-	}
 	if m.Job == nil || !m.Job.Running {
-		t.Fatal("job must keep running after leaving the run screen")
+		t.Fatal("job should be running")
 	}
-	m.Screen = ScreenRun
 	m, effects := m.Update(key('x'))
 	if len(effects) != 1 {
 		t.Fatalf("effects = %+v", effects)
 	}
 	if _, ok := effects[0].(Abort); !ok {
 		t.Fatalf("effect = %T", effects[0])
+	}
+}
+
+func TestRefreshSeedsReleaseViewWhenIdle(t *testing.T) {
+	m := withProjects("x")
+	seeded := NewRunView("x", "v0.1.0", []string{"linux/amd64"}, nil)
+	seeded.Steps[0].Status = "ok"
+	m, _ = m.Update(RefreshMsg{Projects: m.Projects, Run: seeded})
+	if m.Run == nil || m.Run.Steps[0].Status != "ok" {
+		t.Fatalf("run = %+v", m.Run)
+	}
+	// a running job owns the panes
+	m.Job = &Job{Kind: "release", Running: true}
+	other := NewRunView("x", "v0.2.0", nil, nil)
+	m, _ = m.Update(RefreshMsg{Projects: m.Projects, Run: other})
+	if m.Run.Tag != "v0.1.0" {
+		t.Fatalf("live run overwritten: %+v", m.Run)
 	}
 }
 

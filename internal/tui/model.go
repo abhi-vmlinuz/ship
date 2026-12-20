@@ -16,7 +16,6 @@ const (
 	ScreenDashboard Screen = iota
 	ScreenLog
 	ScreenHelp
-	ScreenRun
 	ScreenSettings
 	ScreenDoctor
 )
@@ -47,6 +46,7 @@ type TickMsg time.Time
 type RefreshMsg struct {
 	Projects []ProjectRow
 	Detail   []string
+	Run      *RunView
 	Err      error
 }
 
@@ -473,6 +473,9 @@ func (m Model) Update(msg Msg) (Model, []Effect) {
 	case RefreshMsg:
 		m.Projects = msg.Projects
 		m.Detail = msg.Detail
+		if m.Job == nil || !m.Job.Running {
+			m.Run = msg.Run
+		}
 		if msg.Err != nil {
 			m.Status = msg.Err.Error()
 		}
@@ -556,18 +559,6 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 			m.Quit = true
 		}
 		return m, nil
-	case ScreenRun:
-		switch {
-		case k.Type == KeyEsc || (k.Type == KeyRune && k.Rune == 'q'):
-			m.Screen = ScreenDashboard
-		case k.Type == KeyRune && k.Rune == 'x':
-			m.Status = "aborting job"
-			return m, []Effect{Abort{}}
-		case k.Type == KeyRune && k.Rune == 'l':
-			m.Screen = ScreenLog
-			m.LogScroll = len(m.Log)
-		}
-		return m, nil
 	case ScreenDoctor:
 		switch {
 		case k.Type == KeyEsc:
@@ -627,9 +618,14 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 		m.LogScroll = len(m.Log)
 	case k.Type == KeyRune && k.Rune == '?':
 		m.Screen = ScreenHelp
+	case k.Type == KeyRune && k.Rune == 'x':
+		if busy {
+			m.Status = "aborting job"
+			return m, []Effect{Abort{}}
+		}
 	case k.Type == KeyRune && k.Rune == 'q':
 		if busy {
-			m.Status = "job running: wait, or Ctrl-C to quit"
+			m.Status = "job running: wait, x aborts, Ctrl-C quits"
 		} else {
 			m.Quit = true
 		}
@@ -674,9 +670,7 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 		m.Form = nil
 		m.Job = &Job{Kind: spec.Kind, Project: spec.Project, Running: true, Started: time.Now()}
 		if spec.Kind == "release" {
-			m.Screen = ScreenRun
-			targets := splitList(spec.Targets)
-			m.Run = NewRunView(spec.Project, spec.Tag, targets, m.Detail)
+			m.Run = NewRunView(spec.Project, spec.Tag, splitList(spec.Targets), m.Detail)
 		}
 		return m, []Effect{StartJob{Spec: spec}}
 	case k.Type == KeyEnter || k.Type == KeyRune && k.Rune == ' ':

@@ -104,8 +104,6 @@ func (m Model) View() string {
 		return m.viewHelp(w, h)
 	case ScreenLog:
 		return m.viewLog(w, h)
-	case ScreenRun:
-		return m.viewRun(w, h)
 	case ScreenSettings:
 		return m.viewSettings(w, h)
 	case ScreenDoctor:
@@ -118,10 +116,6 @@ func (m Model) header(w int) string {
 	var parts []string
 	parts = append(parts, "ship "+m.Version)
 	switch m.Screen {
-	case ScreenRun:
-		if m.Run != nil {
-			parts = append(parts, "release "+m.Run.Project, m.Run.Tag, "pipeline: "+runProgress(m.Run))
-		}
 	case ScreenSettings:
 		parts = append(parts, "settings")
 		if m.Settings != nil && m.Settings.Path != "" {
@@ -182,13 +176,14 @@ func (m Model) footer(w int) string {
 		hint = "esc close"
 	case m.Screen == ScreenLog:
 		hint = "j/k scroll  G bottom  esc back"
-	case m.Screen == ScreenRun:
-		hint = "esc back  x abort  l log"
 	case m.Screen == ScreenSettings:
 		hint = "j/k move  enter edit/toggle  w save  esc close"
 	case m.Screen == ScreenDoctor:
 		hint = "r re-check  esc back"
 	default:
+		if m.Job != nil && m.Job.Running {
+			hint = "x abort  " + hint
+		}
 		hint = "j/k move  / filter  r release  v verify  s settings  d doctor  ? help  q quit"
 	}
 	if m.Status != "" {
@@ -271,124 +266,133 @@ func (m Model) formLines() []string {
 	return out
 }
 
+func (m Model) stepLines() []string {
+	if m.Run == nil {
+		return []string{"(no release yet)"}
+	}
+	var out []string
+	for _, s := range m.Run.Steps {
+		out = append(out, strings.TrimRight(fmt.Sprintf("%s %-9s %s", stepMarker(s.Status), s.Name, s.Detail), " "))
+	}
+	return out
+}
+
+func (m Model) targetLines() []string {
+	if m.Run == nil || len(m.Run.Targets) == 0 {
+		return []string{"(none)"}
+	}
+	out := []string{fmt.Sprintf("%-14s %-5s %s", "TARGET", "STATE", "ARTIFACT")}
+	for _, t := range m.Run.Targets {
+		out = append(out, fmt.Sprintf("%-14s %-5s %s", truncate(t.Name, 14), t.Status, t.Artifact))
+	}
+	return out
+}
+
+func (m Model) artifactLines() []string {
+	if m.Run == nil || len(m.Run.Artifacts) == 0 {
+		return []string{"(none)"}
+	}
+	return m.Run.Artifacts
+}
+
+func (m Model) contextLines() []string {
+	if m.Run != nil && len(m.Run.Context) > 0 {
+		return m.Run.Context
+	}
+	return m.Detail
+}
+
+func (m Model) notesLines() []string {
+	if m.Run == nil || len(m.Run.Notes) == 0 {
+		return []string{"(no notes)"}
+	}
+	return m.Run.Notes
+}
+
 func (m Model) viewDashboard(w, h int) string {
 	bodyH := h - 2
 	if bodyH < 3 {
 		bodyH = 3
 	}
-	leftW := 26
-	if w < 70 {
-		leftW = w / 3
+	leftW := w / 5
+	if leftW < 20 {
+		leftW = 20
 	}
-	if leftW < 12 {
-		leftW = 12
+	if leftW > 30 {
+		leftW = 30
 	}
 	rightW := w - leftW
+
+	lines := []string{m.header(w)}
 	left := box("projects", m.projectLines(leftW-4), leftW, bodyH)
 	m.styleRow(left, 1+m.Selected, styleSelect)
 
-	var right []string
 	switch {
 	case m.Form != nil:
 		fb := box(m.Form.Title, m.formLines(), rightW, bodyH)
 		m.styleRow(fb, 1+m.Form.Selected, styleSelect)
-		right = fb
-	default:
+		for i := 0; i < bodyH; i++ {
+			l := padRight("", leftW)
+			if i < len(left) {
+				l = left[i]
+			}
+			if i < len(fb) {
+				l += fb[i]
+			}
+			lines = append(lines, l)
+		}
+	case w < 78 || h < 16:
+		// Compact terminals keep the simple list + detail + log layout.
 		detailH := bodyH / 2
 		logH := bodyH - detailH
-		right = append(right, box(m.selectedTitle(), m.Detail, rightW, detailH)...)
+		right := box(m.selectedTitle(), m.Detail, rightW, detailH)
 		right = append(right, box("log", m.logTail(logH-2), rightW, logH)...)
-	}
-
-	lines := []string{m.header(w)}
-	for i := 0; i < bodyH; i++ {
-		// Box lines are already exact width; re-padding would truncate
-		// styled lines by rune count, ANSI included.
-		l := padRight("", leftW)
-		if i < len(left) {
-			l = left[i]
+		for i := 0; i < bodyH; i++ {
+			l := padRight("", leftW)
+			if i < len(left) {
+				l = left[i]
+			}
+			if i < len(right) {
+				l += right[i]
+			}
+			lines = append(lines, l)
 		}
-		if i < len(right) {
-			l += right[i]
+	default:
+		r1 := bodyH / 3
+		r2 := bodyH / 3
+		r3 := bodyH - r1 - r2
+		half := rightW / 2
+		logW := rightW * 3 / 5
+		type band struct {
+			h    int
+			a, b []string
 		}
-		lines = append(lines, l)
-	}
-	lines = append(lines, m.footer(w))
-	if len(lines) > h {
-		lines = lines[:h]
-	}
-	return strings.Join(lines, "\n")
-}
-
-func (m Model) viewRun(w, h int) string {
-	lines := []string{m.header(w)}
-	bodyH := h - 2
-	if bodyH < 3 {
-		bodyH = 3
-	}
-	leftW := w * 2 / 5
-	if leftW < 24 {
-		leftW = 24
-	}
-	rightW := w - leftW
-	topH := bodyH / 2
-	bottomH := bodyH - topH
-
-	var steps []string
-	if m.Run != nil {
-		for _, s := range m.Run.Steps {
-			line := fmt.Sprintf("%s %-9s %-8s %s", stepMarker(s.Status), s.Name, s.Status, s.Detail)
-			steps = append(steps, strings.TrimRight(line, " "))
+		bands := []band{
+			{r1, box("pipeline steps", m.stepLines(), half, r1), box("build targets", m.targetLines(), rightW-half, r1)},
+			{r2, box("context", m.contextLines(), half, r2), box("artifacts", m.artifactLines(), rightW-half, r2)},
+			{r3, box("live logs", m.logTail(r3-2), logW, r3), box("release notes", m.notesLines(), rightW-logW, r3)},
 		}
-	}
-	left := box("pipeline steps", steps, leftW, topH)
-	var ctxLines []string
-	if m.Run != nil {
-		ctxLines = m.Run.Context
-	}
-	left = append(left, box("context", ctxLines, leftW, bottomH)...)
-
-	var targets []string
-	if m.Run != nil {
-		targets = append(targets, fmt.Sprintf("%-14s %-7s %s", "TARGET", "STATUS", "ARTIFACT"))
-		for _, t := range m.Run.Targets {
-			targets = append(targets, fmt.Sprintf("%-14s %-7s %s", truncate(t.Name, 14), t.Status, t.Artifact))
+		for i := 0; i < bodyH; i++ {
+			l := padRight("", leftW)
+			if i < len(left) {
+				l = left[i]
+			}
+			offset := 0
+			for _, b := range bands {
+				if i < offset+b.h {
+					k := i - offset
+					if k < len(b.a) {
+						l += b.a[k]
+					}
+					if k < len(b.b) {
+						l += b.b[k]
+					}
+					break
+				}
+				offset += b.h
+			}
+			lines = append(lines, l)
 		}
-	}
-	right := box("build targets", targets, rightW, topH)
-	var arts []string
-	if m.Run != nil {
-		for _, a := range m.Run.Artifacts {
-			arts = append(arts, a)
-		}
-	}
-	right = append(right, box("artifacts", arts, rightW, bottomH)...)
-
-	mainH := bodyH - 7
-	if mainH < 3 {
-		mainH = 3
-	}
-	for i := 0; i < mainH; i++ {
-		l := padRight("", leftW)
-		if i < len(left) {
-			l = left[i]
-		}
-		if i < len(right) {
-			l += right[i]
-		}
-		lines = append(lines, l)
-	}
-	logH := bodyH - mainH
-	logW := w * 3 / 5
-	notesW := w - logW
-	var notesLines []string
-	if m.Run != nil {
-		notesLines = m.Run.Notes
-	}
-	logBox := box("live logs", m.logTail(logH-2), logW, logH)
-	notesBox := box("release notes", notesLines, notesW, logH)
-	for i := 0; i < logH; i++ {
-		lines = append(lines, logBox[i]+notesBox[i])
 	}
 	lines = append(lines, m.footer(w))
 	if len(lines) > h {
@@ -440,7 +444,6 @@ func (m Model) viewDoctor(w, h int) string {
 	}
 	return strings.Join(lines, "\n")
 }
-
 func (m Model) viewHelp(w, h int) string {
 	rows := [][2]string{
 		{"j / k, arrows", "move selection"},

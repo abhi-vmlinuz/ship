@@ -67,9 +67,8 @@ func TestHeaderShowsJob(t *testing.T) {
 	}
 }
 
-func TestRunScreenShowsNotesAndTargets(t *testing.T) {
+func TestDashboardShowsNotesAndTargets(t *testing.T) {
 	m := sized(withProjects("x"), 100, 30)
-	m.Screen = ScreenRun
 	m.Run = NewRunView("x", "v0.1.1", []string{"linux/amd64"}, []string{"path /p/x"})
 	m.Run.Apply("[1/7] preflight ok (12ms)")
 	m.Run.Apply("built x for linux/amd64")

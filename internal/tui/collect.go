@@ -9,6 +9,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/detect"
+	"github.com/abhi-vmlinuz/ship/internal/notes"
 	"github.com/abhi-vmlinuz/ship/internal/pipeline"
 	"github.com/abhi-vmlinuz/ship/internal/release"
 	"github.com/abhi-vmlinuz/ship/internal/version"
@@ -48,22 +49,74 @@ func CollectProjects() []ProjectRow {
 	return rows
 }
 
-// journalSummary describes the newest release journal for a project.
-func journalSummary(project string) string {
+// newestJournal finds a project's most recent release journal.
+func newestJournal(project string) (tag, path string) {
 	matches, _ := filepath.Glob(filepath.Join(config.StateDir(), project, "v*.json"))
 	if len(matches) == 0 {
-		return ""
+		return "", ""
 	}
 	sort.Slice(matches, func(i, j int) bool {
 		fi, _ := os.Stat(matches[i])
 		fj, _ := os.Stat(matches[j])
 		return fi.ModTime().After(fj.ModTime())
 	})
-	j, err := pipeline.LoadJournal(matches[0])
+	return strings.TrimSuffix(filepath.Base(matches[0]), ".json"), matches[0]
+}
+
+// CollectRelease seeds the release panes from the newest journal and the
+// notes the next release would publish.
+func CollectRelease(row ProjectRow) *RunView {
+	r := NewRunView(row.Name, "", row.Targets, nil)
+	tag, path := newestJournal(row.Name)
+	if path != "" {
+		if j, err := pipeline.LoadJournal(path); err == nil {
+			r.Tag = tag
+			r.Done = true
+			for name, st := range j.Steps {
+				for i := range r.Steps {
+					if r.Steps[i].Name != name {
+						continue
+					}
+					switch st.Status {
+					case pipeline.StatusDone:
+						r.Steps[i].Status = "ok"
+					case pipeline.StatusFailed:
+						r.Steps[i].Status = "failed"
+						r.Steps[i].Detail = st.Error
+					case pipeline.StatusRunning:
+						r.Steps[i].Status = "running"
+					}
+				}
+			}
+			for _, a := range j.Assets {
+				r.Artifacts = append(r.Artifacts, filepath.Base(a))
+			}
+		}
+	}
+	for i := range r.Targets {
+		osArch := strings.ReplaceAll(r.Targets[i].Name, "/", "_")
+		for _, a := range r.Artifacts {
+			if strings.Contains(a, "_"+osArch+".tar.gz") {
+				r.Targets[i].Status = "ok"
+			}
+		}
+	}
+	if lines, err := previewNotes(row.Path); err == nil {
+		r.Notes = lines
+	}
+	return r
+}
+
+// journalSummary describes the newest release journal for a project.
+func journalSummary(project string) string {
+	tag, path := newestJournal(project)
+	if path == "" {
+		return ""
+	}
+	j, err := pipeline.LoadJournal(path)
 	if err != nil {
 		return ""
 	}
-	tag := strings.TrimSuffix(filepath.Base(matches[0]), ".json")
 	done, failed := 0, ""
 	for name, st := range j.Steps {
 		switch st.Status {
@@ -110,4 +163,17 @@ func CollectDetail(row ProjectRow) []string {
 		lines = append(lines, fmt.Sprintf("version  %s = %s", vf.Path, v))
 	}
 	return lines
+}
+
+// previewNotes renders the notes a release would publish.
+func previewNotes(dir string) ([]string, error) {
+	latest := ""
+	if repo, err := detect.Repo(dir); err == nil {
+		latest = release.LatestTag(repo.Tags)
+	}
+	n, err := notes.Generate(dir, latest, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimRight(n, "\n"), "\n"), nil
 }

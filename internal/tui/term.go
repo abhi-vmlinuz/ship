@@ -13,10 +13,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
-	"github.com/abhi-vmlinuz/ship/internal/detect"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
-	"github.com/abhi-vmlinuz/ship/internal/notes"
-	"github.com/abhi-vmlinuz/ship/internal/release"
 )
 
 // Options configure an interactive run.
@@ -127,10 +124,12 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 				projects := CollectProjects()
 				prev.Projects = projects
 				var detail []string
+				var run *RunView
 				if row, ok := prev.SelectedProject(); ok {
 					detail = CollectDetail(row)
+					run = CollectRelease(row)
 				}
-				events <- RefreshMsg{Projects: projects, Detail: detail}
+				events <- RefreshMsg{Projects: projects, Detail: detail, Run: run}
 			}(m)
 		case RefreshDoctor:
 			go func() { events <- DoctorMsg{Checks: doctor.Checks()} }()
@@ -179,19 +178,6 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 			}
 		}
 	}
-}
-
-// previewNotes renders the notes a release would publish.
-func previewNotes(dir string) ([]string, error) {
-	latest := ""
-	if repo, err := detect.Repo(dir); err == nil {
-		latest = release.LatestTag(repo.Tags)
-	}
-	n, err := notes.Generate(dir, latest, "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	return strings.Split(strings.TrimRight(n, "\n"), "\n"), nil
 }
 
 // readKeys decodes raw terminal input into messages.
