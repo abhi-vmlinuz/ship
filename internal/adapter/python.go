@@ -25,7 +25,7 @@ func (pythonAdapter) Detect(dir string) (*Detection, bool) {
 	}
 	d := &Detection{Adapter: "python", Language: "python"}
 	d.VersionSources = append(d.VersionSources, VersionSource{
-		Kind: VersionRegex, Path: "pyproject.toml", Pattern: `version = "{{version}}"`,
+		Kind: VersionRegex, Path: "pyproject.toml", Section: "project", Pattern: `version = "{{version}}"`,
 	})
 	d.Warnings = append(d.Warnings, "python artifacts are platform-independent; targets only label the asset")
 	return d, true

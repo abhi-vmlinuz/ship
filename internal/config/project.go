@@ -10,6 +10,7 @@ import (
 type VersionFile struct {
 	Path    string `toml:"path"`
 	Pattern string `toml:"pattern"`
+	Section string `toml:"section,omitempty"`
 }
 
 type ProjectBuild struct {

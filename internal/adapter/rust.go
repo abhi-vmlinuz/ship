@@ -25,7 +25,7 @@ func (rustAdapter) Detect(dir string) (*Detection, bool) {
 	}
 	d := &Detection{Adapter: "rust", Language: "rust"}
 	d.VersionSources = append(d.VersionSources, VersionSource{
-		Kind: VersionRegex, Path: "Cargo.toml", Pattern: `version = "{{version}}"`,
+		Kind: VersionRegex, Path: "Cargo.toml", Section: "package", Pattern: `version = "{{version}}"`,
 	})
 	for _, p := range []string{"README.md", "LICENSE", "completions"} {
 		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {

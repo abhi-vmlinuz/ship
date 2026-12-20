@@ -54,6 +54,39 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// mergeProject fills empty fields of dst from src.
+func mergeProject(dst, src config.Project) (config.Project, bool) {
+	changed := false
+	set := func(d *string, v string) {
+		if *d == "" && v != "" {
+			*d = v
+			changed = true
+		}
+	}
+	set(&dst.Name, src.Name)
+	set(&dst.Forge, src.Forge)
+	set(&dst.Owner, src.Owner)
+	set(&dst.Repo, src.Repo)
+	set(&dst.Build.Adapter, src.Build.Adapter)
+	if len(dst.Build.Targets) == 0 && len(src.Build.Targets) > 0 {
+		dst.Build.Targets = src.Build.Targets
+		changed = true
+	}
+	if len(dst.Build.Bins) == 0 && len(src.Build.Bins) > 0 {
+		dst.Build.Bins = src.Build.Bins
+		changed = true
+	}
+	if len(dst.Version.Files) == 0 && len(src.Version.Files) > 0 {
+		dst.Version.Files = src.Version.Files
+		changed = true
+	}
+	if len(dst.Payload.Files) == 0 && len(src.Payload.Files) > 0 {
+		dst.Payload.Files = src.Payload.Files
+		changed = true
+	}
+	return dst, changed
+}
+
 // registerPath adds a repo to the registry once.
 func registerPath(abs string) error {
 	reg, err := config.LoadRegistry()
@@ -92,7 +125,7 @@ func addProject(abs, name, forge string) (config.Project, []string, error) {
 	}
 	for _, src := range det.VersionSources {
 		if src.Kind == adapter.VersionRegex {
-			p.Version.Files = append(p.Version.Files, config.VersionFile{Path: src.Path, Pattern: src.Pattern})
+			p.Version.Files = append(p.Version.Files, config.VersionFile{Path: src.Path, Pattern: src.Pattern, Section: src.Section})
 		}
 	}
 	if name != "" {
@@ -107,7 +140,20 @@ func addProject(abs, name, forge string) (config.Project, []string, error) {
 			return p, checks, err
 		}
 	} else {
-		checks = append(checks, "ship.toml exists, left untouched")
+		existing, err := config.LoadProject(abs)
+		if err != nil {
+			return p, checks, err
+		}
+		merged, changed := mergeProject(existing, p)
+		if changed {
+			if err := config.SaveProject(abs, merged); err != nil {
+				return p, checks, err
+			}
+			checks = append(checks, "merged missing fields into existing ship.toml")
+		} else {
+			checks = append(checks, "ship.toml already complete")
+		}
+		p = merged
 	}
 	if g.Sign.Key == "" {
 		checks = append(checks, "no signing key configured (set [sign].key)")

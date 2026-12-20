@@ -37,6 +37,7 @@ type VersionSource struct {
 	Kind    VersionKind
 	Path    string
 	Pattern string
+	Section string
 	Command string
 }
 

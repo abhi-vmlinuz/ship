@@ -9,6 +9,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/detect"
 )
 
 func runInit(args []string, stdout, stderr io.Writer) int {
@@ -50,9 +51,12 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		Build:   config.ProjectBuild{Adapter: ad.Name(), Targets: g.Build.Targets, Bins: det.Bins},
 		Payload: config.ProjectPayload{Files: det.Payload},
 	}
+	if repo, err := detect.Repo(dir); err == nil {
+		p.Forge, p.Owner, p.Repo = repo.Forge, repo.Owner, repo.Name
+	}
 	for _, src := range det.VersionSources {
 		if src.Kind == adapter.VersionRegex {
-			p.Version.Files = append(p.Version.Files, config.VersionFile{Path: src.Path, Pattern: src.Pattern})
+			p.Version.Files = append(p.Version.Files, config.VersionFile{Path: src.Path, Pattern: src.Pattern, Section: src.Section})
 		}
 	}
 	if err := config.SaveProject(dir, p); err != nil {

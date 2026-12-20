@@ -107,7 +107,7 @@ func BumpStep() Step {
 			return nil
 		}
 		for _, vf := range rc.Project.Version.Files {
-			if err := version.Bump(filepath.Join(rc.Project.Path, vf.Path), vf.Pattern, rc.Version); err != nil {
+			if err := version.BumpIn(filepath.Join(rc.Project.Path, vf.Path), vf.Section, vf.Pattern, rc.Version); err != nil {
 				return err
 			}
 		}

@@ -59,7 +59,7 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		st.Adapter, st.Targets, st.Bins = p.Build.Adapter, p.Build.Targets, p.Build.Bins
 		for _, vf := range p.Version.Files {
 			src := versionSourceOut{Path: vf.Path, Pattern: vf.Pattern, Value: "?"}
-			if v, err := version.Read(filepath.Join(dir, vf.Path), vf.Pattern); err == nil {
+			if v, err := version.ReadIn(filepath.Join(dir, vf.Path), vf.Section, vf.Pattern); err == nil {
 				src.Value = v
 			}
 			st.VersionSources = append(st.VersionSources, src)
