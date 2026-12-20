@@ -152,6 +152,10 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "ship: warning: history: %v\n", err)
 		}
 	}
+	if *dryRun {
+		fmt.Fprintf(stdout, "dry run: %s %s (nothing changed)\n", p.Name, tag)
+		return 0
+	}
 	fmt.Fprintf(stdout, "released %s %s\n", p.Name, tag)
 	return 0
 }

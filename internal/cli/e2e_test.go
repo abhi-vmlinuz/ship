@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
@@ -66,6 +67,9 @@ func TestReleaseEndToEnd(t *testing.T) {
 	errb.Reset()
 	if code := Run([]string{"release", repo, "--tag", "v0.2.0", "--dry-run"}, &out, &errb); code != 0 {
 		t.Fatalf("dry-run exit = %d: %s", code, errb.String())
+	}
+	if strings.Contains(out.String(), "released ") {
+		t.Fatalf("dry-run claims it released: %q", out.String())
 	}
 	if tags, _ := exec.Command("git", "-C", repo, "tag", "--list", "v0.2.0").Output(); len(tags) != 0 {
 		t.Fatal("dry-run created a tag")
