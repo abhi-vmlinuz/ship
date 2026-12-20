@@ -1,0 +1,76 @@
+package pipeline
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/abhi-vmlinuz/ship/internal/adapter"
+	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/provider"
+)
+
+// Context carries everything a release step needs.
+type Context struct {
+	Project   config.Project
+	Global    config.Global
+	Tag       string
+	Version   string
+	Targets   []adapter.Target
+	Artifacts map[string][]adapter.Artifact
+	Assets    []string
+	Notes     string
+	Provider  provider.Provider
+	DryRun    bool
+	WorkDir   string
+	Journal   *Journal
+	Log       io.Writer
+}
+
+type Step struct {
+	Name string
+	Run  func(context.Context, *Context) error
+}
+
+type Runner struct {
+	Steps   []Step
+	Journal *Journal
+	Resume  bool
+}
+
+func (r *Runner) Run(ctx context.Context, rc *Context) error {
+	j := r.Journal
+	if j == nil {
+		j = rc.Journal
+	}
+	if j == nil {
+		return fmt.Errorf("pipeline: no journal")
+	}
+	rc.Journal = j
+	for _, s := range r.Steps {
+		if r.Resume && j.Steps[s.Name].Status == StatusDone {
+			continue
+		}
+		st := StepState{Status: StatusRunning, StartedAt: time.Now().Format(time.RFC3339)}
+		j.Steps[s.Name] = st
+		if err := j.Save(j.path); err != nil {
+			return err
+		}
+		err := s.Run(ctx, rc)
+		st.FinishedAt = time.Now().Format(time.RFC3339)
+		if err != nil {
+			st.Status = StatusFailed
+			st.Error = err.Error()
+			j.Steps[s.Name] = st
+			_ = j.Save(j.path)
+			return fmt.Errorf("%s: %w", s.Name, err)
+		}
+		st.Status = StatusDone
+		j.Steps[s.Name] = st
+		if err := j.Save(j.path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
