@@ -196,9 +196,21 @@ ship tui
 ```
 
 Interactive dashboard: every registered project, a detail pane, a live log,
-filter, and release/verify with a confirmation modal. Keys: `j`/`k` move,
-`/` filter, `r` release, `v` verify, `l` log, `?` help, `q` quit. Jobs run in
-the background; the dashboard refreshes every few seconds.
+and every CLI operation without retyping flags. Jobs run in the background and
+the dashboard refreshes every few seconds.
+
+| Screen | Keys |
+| --- | --- |
+| dashboard | `j`/`k` move, `g`/`G` first/last, `/` filter, `r` release options, `v` verify, `s` settings, `d` doctor, `V` set version, `l` log, `?` help, `q` quit |
+| release options | `j`/`k` move, `enter` edit or toggle, `R` start, `esc` cancel |
+| run screen | `esc` back (job keeps running), `x` abort, `l` log |
+| settings | `j`/`k` move, `enter` edit/toggle, `w` save, `esc` close |
+| doctor | `r` re-check, `esc` back |
+
+The release options form covers every `ship release` flag: bump, tag,
+targets, draft, dry-run, resume, publish-only, no-commit and a notes file.
+The run screen tracks each pipeline step, the build target matrix, produced
+artifacts and the live log, and previews the generated release notes.
 
 ```sh
 ship tui

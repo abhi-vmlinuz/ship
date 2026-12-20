@@ -5,17 +5,22 @@ import (
 	"strings"
 )
 
-// sgrBase is the app palette (256-color): soft text on a dark background.
-// Painting it ourselves keeps the UI identical on light and dark terminals.
+// sgrBase is the app palette: soft text on a dark background. Painting it
+// ourselves keeps the UI identical on light and dark terminals.
 const sgrBase = "\x1b[38;5;252;48;5;234m"
 
 type style string
 
 const (
-	styleBold   style = "\x1b[1m"
-	styleDim    style = "\x1b[2m"
-	styleHeader style = "\x1b[38;5;255;48;5;25m"
-	styleSelect style = "\x1b[38;5;255;48;5;24m"
+	styleBold    style = "\x1b[1m"
+	styleDim     style = "\x1b[2m"
+	styleHeader  style = "\x1b[38;5;255;48;5;25m"
+	styleSelect  style = "\x1b[38;5;255;48;5;24m"
+	styleGreen   style = "\x1b[38;5;114m"
+	styleYellow  style = "\x1b[38;5;221m"
+	styleRed     style = "\x1b[38;5;203m"
+	styleCyan    style = "\x1b[38;5;81m"
+	styleMagenta style = "\x1b[38;5;176m"
 )
 
 // paint applies a style and restores the base palette afterwards, so nothing
@@ -77,6 +82,14 @@ func box(title string, lines []string, w, h int) []string {
 	return out
 }
 
+// styleRow paints a whole rendered row, after layout, so ANSI never disturbs
+// the width math.
+func (m Model) styleRow(lines []string, idx int, st style) {
+	if idx >= 0 && idx < len(lines) {
+		lines[idx] = m.paint(st, lines[idx])
+	}
+}
+
 // View renders the whole screen at the model's size.
 func (m Model) View() string {
 	w, h := m.Width, m.Height
@@ -91,25 +104,52 @@ func (m Model) View() string {
 		return m.viewHelp(w, h)
 	case ScreenLog:
 		return m.viewLog(w, h)
+	case ScreenRun:
+		return m.viewRun(w, h)
+	case ScreenSettings:
+		return m.viewSettings(w, h)
+	case ScreenDoctor:
+		return m.viewDoctor(w, h)
 	}
 	return m.viewDashboard(w, h)
 }
 
 func (m Model) header(w int) string {
-	dirty := 0
-	for _, p := range m.Projects {
-		if p.Dirty {
-			dirty++
+	var parts []string
+	parts = append(parts, "ship "+m.Version)
+	switch m.Screen {
+	case ScreenRun:
+		if m.Run != nil {
+			parts = append(parts, "release "+m.Run.Project, m.Run.Tag, "pipeline: "+runProgress(m.Run))
+		}
+	case ScreenSettings:
+		parts = append(parts, "settings")
+		if m.Settings != nil && m.Settings.Path != "" {
+			parts = append(parts, m.Settings.Path)
+		}
+	case ScreenDoctor:
+		parts = append(parts, "doctor")
+	case ScreenLog:
+		parts = append(parts, "logs")
+	case ScreenHelp:
+		parts = append(parts, "help")
+	default:
+		dirty := 0
+		for _, p := range m.Projects {
+			if p.Dirty {
+				dirty++
+			}
+		}
+		parts = append(parts, fmt.Sprintf("%d projects", len(m.Projects)))
+		if dirty > 0 {
+			parts = append(parts, fmt.Sprintf("%d dirty", dirty))
+		}
+		if row, ok := m.SelectedProject(); ok {
+			parts = append(parts, "profile: "+row.Name+" "+row.Latest)
 		}
 	}
-	parts := []string{"ship " + m.Version, fmt.Sprintf("%d projects", len(m.Projects))}
-	if dirty > 0 {
-		parts = append(parts, fmt.Sprintf("%d dirty", dirty))
-	}
 	if m.Job != nil && m.Job.Running {
-		parts = append(parts, fmt.Sprintf("job: %s %s", m.Job.Kind, m.Job.Step))
-	} else if m.Job != nil {
-		parts = append(parts, "job: idle")
+		parts = append(parts, "job: "+m.Job.Kind+" "+m.Job.Step)
 	} else {
 		parts = append(parts, "job: idle")
 	}
@@ -117,24 +157,60 @@ func (m Model) header(w int) string {
 	return m.paint(styleHeader, padRight(text, w))
 }
 
+// runProgress summarizes a run as "3/7" or the failure.
+func runProgress(r *RunView) string {
+	done := 0
+	for _, s := range r.Steps {
+		switch s.Status {
+		case "ok":
+			done++
+		case "failed":
+			return "failed at " + s.Name
+		}
+	}
+	return fmt.Sprintf("%d/%d", done, len(r.Steps))
+}
+
 func (m Model) footer(w int) string {
 	var hint string
 	switch {
-	case m.Confirm != nil:
-		hint = "y confirm  n cancel"
+	case m.Form != nil:
+		hint = "j/k move  enter edit/toggle  R start  esc cancel"
 	case m.Filtering:
 		hint = "filter: " + m.Filter + "  enter apply  esc cancel"
 	case m.Screen == ScreenHelp:
 		hint = "esc close"
 	case m.Screen == ScreenLog:
 		hint = "j/k scroll  G bottom  esc back"
+	case m.Screen == ScreenRun:
+		hint = "esc back  x abort  l log"
+	case m.Screen == ScreenSettings:
+		hint = "j/k move  enter edit/toggle  w save  esc close"
+	case m.Screen == ScreenDoctor:
+		hint = "r re-check  esc back"
 	default:
-		hint = "j/k move  / filter  r release  v verify  l log  ? help  q quit"
+		hint = "j/k move  / filter  r release  v verify  s settings  d doctor  ? help  q quit"
 	}
 	if m.Status != "" {
 		hint = m.Status + "  |  " + hint
 	}
 	return m.paint(styleDim, truncate(hint, w))
+}
+
+// stepMarker is the ASCII status marker for a step or target.
+func stepMarker(status string) string {
+	switch status {
+	case "ok":
+		return "[ok]"
+	case "running":
+		return "[>>]"
+	case "failed":
+		return "[!!]"
+	case "queued":
+		return "[--]"
+	default:
+		return "[--]"
+	}
 }
 
 func (m Model) projectLines(width int) []string {
@@ -179,6 +255,22 @@ func (m Model) logTail(n int) []string {
 	return m.Log[start:]
 }
 
+func (m Model) formLines() []string {
+	var out []string
+	for _, f := range m.Form.Fields {
+		val := f.Value
+		if f.Kind == "toggle" {
+			if f.Bool {
+				val = "on"
+			} else {
+				val = "off"
+			}
+		}
+		out = append(out, padRight(truncate(f.Label, 22), 22)+"  "+truncate(val, 40))
+	}
+	return out
+}
+
 func (m Model) viewDashboard(w, h int) string {
 	bodyH := h - 2
 	if bodyH < 3 {
@@ -193,16 +285,15 @@ func (m Model) viewDashboard(w, h int) string {
 	}
 	rightW := w - leftW
 	left := box("projects", m.projectLines(leftW-4), leftW, bodyH)
-	if row := 1 + m.Selected; row < len(left)-1 {
-		left[row] = m.paint(styleSelect, left[row])
-	}
+	m.styleRow(left, 1+m.Selected, styleSelect)
 
 	var right []string
-	if m.Confirm != nil {
-		lines := append([]string{m.Confirm.Title, ""}, m.Confirm.Lines...)
-		lines = append(lines, "", "y confirm   n cancel")
-		right = box("confirm", lines, rightW, bodyH)
-	} else {
+	switch {
+	case m.Form != nil:
+		fb := box(m.Form.Title, m.formLines(), rightW, bodyH)
+		m.styleRow(fb, 1+m.Form.Selected, styleSelect)
+		right = fb
+	default:
 		detailH := bodyH / 2
 		logH := bodyH - detailH
 		right = append(right, box(m.selectedTitle(), m.Detail, rightW, detailH)...)
@@ -229,19 +320,134 @@ func (m Model) viewDashboard(w, h int) string {
 	return strings.Join(lines, "\n")
 }
 
+func (m Model) viewRun(w, h int) string {
+	lines := []string{m.header(w)}
+	bodyH := h - 2
+	if bodyH < 3 {
+		bodyH = 3
+	}
+	leftW := w * 2 / 5
+	if leftW < 24 {
+		leftW = 24
+	}
+	rightW := w - leftW
+	topH := bodyH / 2
+	bottomH := bodyH - topH
+
+	var steps []string
+	if m.Run != nil {
+		for _, s := range m.Run.Steps {
+			line := fmt.Sprintf("%s %-9s %-8s %s", stepMarker(s.Status), s.Name, s.Status, s.Detail)
+			steps = append(steps, strings.TrimRight(line, " "))
+		}
+	}
+	left := box("pipeline steps", steps, leftW, topH)
+	var ctxLines []string
+	if m.Run != nil {
+		ctxLines = m.Run.Context
+	}
+	left = append(left, box("context", ctxLines, leftW, bottomH)...)
+
+	var targets []string
+	if m.Run != nil {
+		targets = append(targets, fmt.Sprintf("%-14s %-7s %s", "TARGET", "STATUS", "ARTIFACT"))
+		for _, t := range m.Run.Targets {
+			targets = append(targets, fmt.Sprintf("%-14s %-7s %s", truncate(t.Name, 14), t.Status, t.Artifact))
+		}
+	}
+	right := box("build targets", targets, rightW, topH)
+	var arts []string
+	if m.Run != nil {
+		for _, a := range m.Run.Artifacts {
+			arts = append(arts, a)
+		}
+	}
+	right = append(right, box("artifacts", arts, rightW, bottomH)...)
+
+	mainH := bodyH - 7
+	if mainH < 3 {
+		mainH = 3
+	}
+	for i := 0; i < mainH; i++ {
+		l := padRight("", leftW)
+		if i < len(left) {
+			l = left[i]
+		}
+		if i < len(right) {
+			l += right[i]
+		}
+		lines = append(lines, l)
+	}
+	logH := bodyH - mainH
+	logLines := m.logTail(logH - 2)
+	lines = append(lines, box("live logs", logLines, w, logH)...)
+	lines = append(lines, m.footer(w))
+	if len(lines) > h {
+		lines = lines[:h]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m Model) viewSettings(w, h int) string {
+	lines := []string{m.header(w)}
+	bodyH := h - 2
+	if m.Settings == nil {
+		lines = append(lines, "loading settings...")
+		lines = append(lines, m.footer(w))
+		return strings.Join(lines, "\n")
+	}
+	var rows []string
+	for i, f := range m.Settings.Fields {
+		prefix := "  "
+		if i == m.Settings.Selected {
+			prefix = "> "
+		}
+		rows = append(rows, prefix+padRight(f.Label, 24)+"  "+f.Value)
+	}
+	b := box("settings", rows, w, bodyH)
+	m.styleRow(b, 1+m.Settings.Selected, styleSelect)
+	lines = append(lines, b...)
+	lines = append(lines, m.footer(w))
+	if len(lines) > h {
+		lines = lines[:h]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m Model) viewDoctor(w, h int) string {
+	lines := []string{m.header(w)}
+	bodyH := h - 2
+	var rows []string
+	for _, c := range m.Doctor {
+		rows = append(rows, fmt.Sprintf("%-7s %-30s %s", c.Status, c.Check, c.Detail))
+	}
+	if len(rows) == 0 {
+		rows = append(rows, "checking...")
+	}
+	lines = append(lines, box("doctor", rows, w, bodyH)...)
+	lines = append(lines, m.footer(w))
+	if len(lines) > h {
+		lines = lines[:h]
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (m Model) viewHelp(w, h int) string {
 	rows := [][2]string{
 		{"j / k, arrows", "move selection"},
 		{"g / G", "first / last project"},
 		{"/", "filter projects"},
-		{"r", "release the selected project"},
+		{"r", "release options (bump, tag, targets, draft, dry-run, ...)"},
+		{"V", "set the version of the selected project"},
 		{"v", "verify its latest release"},
+		{"s", "settings: edit global and project config"},
+		{"d", "doctor: environment checks"},
 		{"l", "full-screen log"},
 		{"?", "this help"},
 		{"esc", "close modal or screen"},
 		{"q / Ctrl-C", "quit"},
 	}
-	lines := []string{m.paint(styleHeader, padRight(" ship "+m.Version+"  keys", w)), ""}
+	lines := []string{m.paint(styleHeader, padRight(" help", w)), ""}
 	for _, r := range rows {
 		lines = append(lines, fmt.Sprintf("  %s%s", padRight(r[0], 16), r[1]))
 	}

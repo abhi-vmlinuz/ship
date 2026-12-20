@@ -3,9 +3,13 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io"
+	"path/filepath"
 	"strings"
 
+	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/release"
+	"github.com/abhi-vmlinuz/ship/internal/version"
 )
 
 // RunJob executes spec, streaming events to out and ending with a done event.
@@ -14,17 +18,42 @@ func RunJob(ctx context.Context, spec JobSpec, out chan<- Msg) {
 	w := &eventWriter{out: out}
 	switch spec.Kind {
 	case "release":
-		_, err = release.Run(ctx, release.Options{Dir: spec.Path, Tag: spec.Tag, Log: w})
+		_, err = release.Run(ctx, release.Options{
+			Dir: spec.Path, Tag: spec.Tag, Bump: spec.Bump, Targets: spec.Targets,
+			Draft: spec.Draft, DryRun: spec.DryRun, NotesFile: spec.NotesFile,
+			Resume: spec.Resume, PublishOnly: spec.PublishOnly, NoCommit: spec.NoCommit,
+			Log: w,
+		})
 	case "verify":
 		var summary string
 		summary, err = release.Verify(ctx, release.VerifyOptions{Dir: spec.Path, Tag: spec.Tag, Log: w})
 		if summary != "" {
 			out <- JobEventMsg{Kind: "log", Line: summary}
 		}
+	case "version":
+		err = runVersionJob(spec, w)
 	default:
 		err = fmt.Errorf("unknown job %q", spec.Kind)
 	}
 	out <- JobEventMsg{Kind: "done", Err: err}
+}
+
+// runVersionJob rewrites every version source of a project.
+func runVersionJob(spec JobSpec, w io.Writer) error {
+	p, err := config.LoadProject(spec.Path)
+	if err != nil {
+		return err
+	}
+	if len(p.Version.Files) == 0 {
+		return fmt.Errorf("no version files configured for %s", p.Name)
+	}
+	for _, vf := range p.Version.Files {
+		if err := version.BumpIn(filepath.Join(spec.Path, vf.Path), vf.Section, vf.Pattern, spec.Tag); err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "bumped %s to %s\n", vf.Path, spec.Tag)
+	}
+	return nil
 }
 
 // eventWriter turns pipeline output into log events, one per line.

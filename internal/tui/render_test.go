@@ -67,11 +67,11 @@ func TestHeaderShowsJob(t *testing.T) {
 	}
 }
 
-func TestConfirmModal(t *testing.T) {
+func TestReleaseFormModal(t *testing.T) {
 	m := sized(withProjects("x"), 80, 24)
-	m.Confirm = &Confirm{Title: "release x?", Lines: []string{"tag: v0.1.1"}, Spec: JobSpec{Kind: "release"}}
+	m.Form = newReleaseForm(m.Projects[0])
 	out := plain(m.View())
-	for _, want := range []string{"release x?", "tag: v0.1.1", "y confirm", "n cancel"} {
+	for _, want := range []string{"release x", "Bump", "Draft", "Publish only", "R start"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}

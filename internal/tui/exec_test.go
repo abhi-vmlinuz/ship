@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
@@ -20,7 +21,8 @@ func TestExecEffectsRefreshIncludesDetail(t *testing.T) {
 	ch := make(chan Msg, 10)
 	// The model has no projects yet; the refresh must still fill the detail
 	// for the project it just discovered.
-	execEffects(New(), []Effect{Refresh{}}, ch)
+	var cancel context.CancelFunc
+	execEffects(New(), []Effect{Refresh{}}, ch, &cancel)
 	msg, ok := (<-ch).(RefreshMsg)
 	if !ok {
 		t.Fatalf("got %T", msg)

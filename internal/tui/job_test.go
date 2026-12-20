@@ -2,8 +2,12 @@ package tui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/abhi-vmlinuz/ship/internal/config"
 )
 
 func drain(t *testing.T, ch chan Msg) []JobEventMsg {
@@ -55,5 +59,39 @@ func TestRunJobUnknownKind(t *testing.T) {
 	last := events[len(events)-1]
 	if last.Kind != "done" || last.Err == nil || !strings.Contains(last.Err.Error(), "nope") {
 		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestRunJobVersion(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "v.go"), []byte("const Version = \"0.1.0\"\n"), 0o644)
+	if err := config.SaveProject(repo, config.Project{
+		Name:    "x",
+		Version: config.ProjectVersion{Files: []config.VersionFile{{Path: "v.go", Pattern: `const Version = "{{version}}"`}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan Msg, 10)
+	RunJob(context.Background(), JobSpec{Kind: "version", Project: "x", Path: repo, Tag: "0.2.0"}, ch)
+	events := drain(t, ch)
+	if events[len(events)-1].Err != nil {
+		t.Fatal(events[len(events)-1].Err)
+	}
+	b, _ := os.ReadFile(filepath.Join(repo, "v.go"))
+	if !strings.Contains(string(b), "0.2.0") {
+		t.Fatalf("v.go = %q", b)
+	}
+}
+
+func TestRunJobVersionWithoutSources(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	repo := t.TempDir()
+	config.SaveProject(repo, config.Project{Name: "x"})
+	ch := make(chan Msg, 10)
+	RunJob(context.Background(), JobSpec{Kind: "version", Path: repo, Tag: "1.0.0"}, ch)
+	events := drain(t, ch)
+	if events[len(events)-1].Err == nil {
+		t.Fatal("want an error when there are no version files")
 	}
 }

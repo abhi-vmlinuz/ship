@@ -5,10 +5,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/detect"
+	"github.com/abhi-vmlinuz/ship/internal/doctor"
+	"github.com/abhi-vmlinuz/ship/internal/notes"
+	"github.com/abhi-vmlinuz/ship/internal/release"
 )
 
 // Options configure an interactive run.
@@ -24,6 +32,16 @@ const (
 	homeCursor     = "\x1b[H"
 	clearBelow     = "\x1b[J"
 )
+
+// frame wraps a rendered view in cursor control. Raw mode disables the
+// kernel's newline translation, so every line break must be an explicit CRLF.
+func frame(m Model) string {
+	body := strings.ReplaceAll(m.View(), "\n", "\r\n")
+	if m.NoColor {
+		return homeCursor + body + clearBelow
+	}
+	return homeCursor + sgrBase + body + clearBelow + "\x1b[0m"
+}
 
 // Run starts the interactive UI and blocks until it exits.
 // It is the only impure part of the package.
@@ -53,6 +71,12 @@ func Run(opts Options) int {
 	events := make(chan Msg, 512)
 	go readKeys(in, keys)
 
+	winch := make(chan os.Signal, 1)
+	signal.Notify(winch, syscall.SIGWINCH)
+	defer signal.Stop(winch)
+
+	var cancel context.CancelFunc
+
 	m := New()
 	m.Version = opts.Version
 	m.NoColor = os.Getenv("NO_COLOR") != ""
@@ -64,40 +88,36 @@ func Run(opts Options) int {
 		}
 		fmt.Fprint(out, frame(m))
 	}
-	execEffects(m, effects, events)
+	execEffects(m, effects, events, &cancel)
 	render()
 
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
-		var msg Msg
 		select {
-		case msg = <-keys:
-		case msg = <-events:
+		case msg := <-keys:
+			m, effects = m.Update(msg)
+			execEffects(m, effects, events, &cancel)
+			if m.Quit {
+				return 0
+			}
+			render()
+		case msg := <-events:
+			m, effects = m.Update(msg)
+			execEffects(m, effects, events, &cancel)
+			render()
 		case <-ticker.C:
-			msg = TickMsg(time.Now())
+			m, effects = m.Update(TickMsg(time.Now()))
+			execEffects(m, effects, events, &cancel)
+			render()
+		case <-winch:
+			render()
 		}
-		m, effects = m.Update(msg)
-		execEffects(m, effects, events)
-		if m.Quit {
-			return 0
-		}
-		render()
 	}
-}
-
-// frame wraps a rendered view in cursor control. Raw mode disables the
-// kernel's newline translation, so every line break must be an explicit CRLF.
-func frame(m Model) string {
-	body := strings.ReplaceAll(m.View(), "\n", "\r\n")
-	if m.NoColor {
-		return homeCursor + body + clearBelow
-	}
-	return homeCursor + sgrBase + body + clearBelow + "\x1b[0m"
 }
 
 // execEffects performs the side effects Update asked for.
-func execEffects(m Model, effects []Effect, events chan<- Msg) {
+func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.CancelFunc) {
 	for _, e := range effects {
 		switch e := e.(type) {
 		case Refresh:
@@ -112,10 +132,66 @@ func execEffects(m Model, effects []Effect, events chan<- Msg) {
 				}
 				events <- RefreshMsg{Projects: projects, Detail: detail}
 			}(m)
+		case RefreshDoctor:
+			go func() { events <- DoctorMsg{Checks: doctor.Checks()} }()
+		case OpenSettings:
+			go func(path string) {
+				g, err := config.LoadGlobal()
+				var p *config.Project
+				if path != "" {
+					proj, perr := config.LoadProject(path)
+					if perr != nil {
+						err = perr
+					} else {
+						p = &proj
+					}
+				}
+				events <- SettingsMsg{Global: g, Project: p, Path: path, Err: err}
+			}(e.Path)
+		case SaveSettings:
+			go func(e SaveSettings) {
+				if err := config.SaveGlobal(e.Global); err != nil {
+					events <- JobEventMsg{Kind: "log", Line: "save failed: " + err.Error()}
+					return
+				}
+				if e.Project != nil && e.Path != "" {
+					if err := config.SaveProject(e.Path, *e.Project); err != nil {
+						events <- JobEventMsg{Kind: "log", Line: "save failed: " + err.Error()}
+						return
+					}
+				}
+				events <- JobEventMsg{Kind: "log", Line: "settings saved"}
+			}(e)
 		case StartJob:
-			go RunJob(context.Background(), e.Spec, events)
+			go func(spec JobSpec) {
+				ctx, c := context.WithCancel(context.Background())
+				*cancel = c
+				if spec.Kind == "release" {
+					if lines, err := previewNotes(spec.Path); err == nil {
+						events <- NotesMsg{Lines: lines}
+					}
+				}
+				RunJob(ctx, spec, events)
+			}(e.Spec)
+		case Abort:
+			if *cancel != nil {
+				(*cancel)()
+			}
 		}
 	}
+}
+
+// previewNotes renders the notes a release would publish.
+func previewNotes(dir string) ([]string, error) {
+	latest := ""
+	if repo, err := detect.Repo(dir); err == nil {
+		latest = release.LatestTag(repo.Tags)
+	}
+	n, err := notes.Generate(dir, latest, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimRight(n, "\n"), "\n"), nil
 }
 
 // readKeys decodes raw terminal input into messages.

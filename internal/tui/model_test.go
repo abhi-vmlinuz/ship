@@ -3,6 +3,9 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/doctor"
 )
 
 func key(r rune) KeyMsg { return KeyMsg{Type: KeyRune, Rune: r} }
@@ -10,9 +13,20 @@ func key(r rune) KeyMsg { return KeyMsg{Type: KeyRune, Rune: r} }
 func withProjects(names ...string) Model {
 	m := New()
 	for _, n := range names {
-		m.Projects = append(m.Projects, ProjectRow{Name: n, Path: "/p/" + n, Latest: "v0.1.0", NextTag: "v0.1.1"})
+		m.Projects = append(m.Projects, ProjectRow{Name: n, Path: "/p/" + n, Latest: "v0.1.0", NextTag: "v0.1.1", Targets: []string{"linux/amd64", "linux/arm64"}})
 	}
 	return m
+}
+
+func fieldIndex(t *testing.T, f *Form, key string) int {
+	t.Helper()
+	for i, fl := range f.Fields {
+		if fl.Key == key {
+			return i
+		}
+	}
+	t.Fatalf("no field %q", key)
+	return -1
 }
 
 func TestNavigation(t *testing.T) {
@@ -68,37 +82,6 @@ func TestFilter(t *testing.T) {
 	}
 }
 
-func TestConfirmReleaseStartsJob(t *testing.T) {
-	m := withProjects("x")
-	m, _ = m.Update(key('r'))
-	if m.Confirm == nil || !strings.Contains(m.Confirm.Title, "x") {
-		t.Fatalf("confirm = %+v", m.Confirm)
-	}
-	m, effects := m.Update(key('y'))
-	if m.Confirm != nil {
-		t.Fatal("confirm should close")
-	}
-	if m.Job == nil || !m.Job.Running {
-		t.Fatalf("job = %+v", m.Job)
-	}
-	if len(effects) != 1 {
-		t.Fatalf("effects = %+v", effects)
-	}
-	sj, ok := effects[0].(StartJob)
-	if !ok || sj.Spec.Kind != "release" || sj.Spec.Tag != "v0.1.1" {
-		t.Fatalf("effect = %+v", effects[0])
-	}
-}
-
-func TestConfirmCancel(t *testing.T) {
-	m := withProjects("x")
-	m, _ = m.Update(key('r'))
-	m, effects := m.Update(key('n'))
-	if m.Confirm != nil || len(effects) != 0 || m.Job != nil {
-		t.Fatalf("confirm=%+v effects=%+v job=%+v", m.Confirm, effects, m.Job)
-	}
-}
-
 func TestJobEvents(t *testing.T) {
 	m := withProjects("x")
 	m.Job = &Job{Kind: "release", Project: "x", Running: true}
@@ -107,7 +90,7 @@ func TestJobEvents(t *testing.T) {
 		t.Fatalf("step = %q", m.Job.Step)
 	}
 	m, _ = m.Update(JobEventMsg{Kind: "log", Line: "built tq for linux/amd64"})
-	if len(m.Log) != 1 || m.Log[0] != "built tq for linux/amd64" {
+	if len(m.Log) != 2 || m.Log[0] != "[3/7] build" || m.Log[1] != "built tq for linux/amd64" {
 		t.Fatalf("log = %v", m.Log)
 	}
 	m, effects := m.Update(JobEventMsg{Kind: "done", Err: nil})
@@ -181,5 +164,240 @@ func TestRefreshClampsSelection(t *testing.T) {
 	m, _ = m.Update(RefreshMsg{Projects: []ProjectRow{{Name: "only"}}})
 	if m.Selected != 0 {
 		t.Fatalf("selected = %d", m.Selected)
+	}
+}
+
+func TestReleaseFormHasEveryOption(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	if m.Form == nil {
+		t.Fatal("no form")
+	}
+	for _, k := range []string{"bump", "tag", "targets", "draft", "dry-run", "resume", "publish-only", "no-commit", "notes"} {
+		fieldIndex(t, m.Form, k)
+	}
+}
+
+func TestReleaseFormStartsJobWithOptions(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	idx := fieldIndex(t, m.Form, "draft")
+	for i := 0; i < idx; i++ {
+		m, _ = m.Update(key('j'))
+	}
+	m, _ = m.Update(key(' '))
+	m, effects := m.Update(key('R'))
+	if m.Form != nil {
+		t.Fatal("form should close")
+	}
+	if m.Screen != ScreenRun || m.Run == nil {
+		t.Fatalf("screen = %v run = %+v", m.Screen, m.Run)
+	}
+	spec := effects[0].(StartJob).Spec
+	if !spec.Draft || spec.Bump != "patch" {
+		t.Fatalf("spec = %+v", spec)
+	}
+}
+
+func TestReleaseFormBumpChoice(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	m, _ = m.Update(key(' '))
+	if got := m.Form.Fields[0].Value; got != "minor" {
+		t.Fatalf("bump = %q", got)
+	}
+	m, _ = m.Update(key(' '))
+	if got := m.Form.Fields[0].Value; got != "major" {
+		t.Fatalf("bump = %q", got)
+	}
+	m, _ = m.Update(key(' '))
+	if got := m.Form.Fields[0].Value; got != "patch" {
+		t.Fatalf("bump = %q", got)
+	}
+	m, effects := m.Update(key('R'))
+	if spec := effects[0].(StartJob).Spec; spec.Bump != "patch" {
+		t.Fatalf("spec = %+v", spec)
+	}
+}
+
+func TestReleaseFormCancel(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	m, effects := m.Update(KeyMsg{Type: KeyEsc})
+	if m.Form != nil || len(effects) != 0 || m.Job != nil {
+		t.Fatalf("form=%+v effects=%+v job=%+v", m.Form, effects, m.Job)
+	}
+}
+
+func TestReleaseFormTextEditing(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	idx := fieldIndex(t, m.Form, "tag")
+	for i := 0; i < idx; i++ {
+		m, _ = m.Update(key('j'))
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if !m.Form.Editing {
+		t.Fatal("not editing")
+	}
+	m, _ = m.Update(key('v'))
+	m, _ = m.Update(key('9'))
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Form.Editing || m.Form.Fields[idx].Value != "v9" {
+		t.Fatalf("value = %q editing = %v", m.Form.Fields[idx].Value, m.Form.Editing)
+	}
+	m, effects := m.Update(key('R'))
+	if spec := effects[0].(StartJob).Spec; spec.Tag != "v9" {
+		t.Fatalf("spec = %+v", spec)
+	}
+}
+
+func TestRunViewTracksSteps(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	m, _ = m.Update(key('R'))
+	for _, line := range []string{
+		"[1/7] preflight",
+		"[1/7] preflight ok (12ms)",
+		"[2/7] bump",
+		"built x for linux/amd64",
+		"packaged x_0.1.1_linux_amd64.tar.gz",
+		"[2/7] bump failed: dirty tree",
+	} {
+		m, _ = m.Update(JobEventMsg{Kind: "log", Line: line})
+	}
+	steps := map[string]StepRow{}
+	for _, s := range m.Run.Steps {
+		steps[s.Name] = s
+	}
+	if steps["preflight"].Status != "ok" {
+		t.Fatalf("preflight = %+v", steps["preflight"])
+	}
+	if steps["bump"].Status != "failed" || !strings.Contains(steps["bump"].Detail, "dirty") {
+		t.Fatalf("bump = %+v", steps["bump"])
+	}
+	if m.Run.Targets[0].Status != "ok" || m.Run.Targets[0].Artifact != "x" {
+		t.Fatalf("targets = %+v", m.Run.Targets)
+	}
+	if len(m.Run.Artifacts) != 1 || m.Run.Artifacts[0] != "x_0.1.1_linux_amd64.tar.gz" {
+		t.Fatalf("artifacts = %+v", m.Run.Artifacts)
+	}
+	m, _ = m.Update(JobEventMsg{Kind: "done", Err: nil})
+	if !m.Run.Done {
+		t.Fatal("run not marked done")
+	}
+}
+
+func TestRunScreenKeys(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	m, _ = m.Update(key('R'))
+	m, _ = m.Update(KeyMsg{Type: KeyEsc})
+	if m.Screen != ScreenDashboard || m.Run == nil {
+		t.Fatalf("screen = %v", m.Screen)
+	}
+	if m.Job == nil || !m.Job.Running {
+		t.Fatal("job must keep running after leaving the run screen")
+	}
+	m.Screen = ScreenRun
+	m, effects := m.Update(key('x'))
+	if len(effects) != 1 {
+		t.Fatalf("effects = %+v", effects)
+	}
+	if _, ok := effects[0].(Abort); !ok {
+		t.Fatalf("effect = %T", effects[0])
+	}
+}
+
+func TestVersionForm(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('V'))
+	if m.Form == nil || m.Form.Action != "version" {
+		t.Fatalf("form = %+v", m.Form)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	m, _ = m.Update(key('1'))
+	m, _ = m.Update(key('.'))
+	m, _ = m.Update(key('2'))
+	m, _ = m.Update(key('.'))
+	m, _ = m.Update(key('3'))
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	m, effects := m.Update(key('R'))
+	if m.Form != nil {
+		t.Fatal("form should close")
+	}
+	if m.Screen != ScreenDashboard {
+		t.Fatalf("version runs in the background, screen = %v", m.Screen)
+	}
+	spec := effects[0].(StartJob).Spec
+	if spec.Kind != "version" || spec.Tag != "1.2.3" {
+		t.Fatalf("spec = %+v", spec)
+	}
+}
+
+func TestDoctorScreen(t *testing.T) {
+	m := New()
+	m, effects := m.Update(key('d'))
+	if m.Screen != ScreenDoctor || len(effects) != 1 {
+		t.Fatalf("screen = %v effects = %+v", m.Screen, effects)
+	}
+	if _, ok := effects[0].(RefreshDoctor); !ok {
+		t.Fatalf("effect = %T", effects[0])
+	}
+	m, _ = m.Update(DoctorMsg{Checks: []doctor.Check{{Check: "git", Status: "ok"}}})
+	if len(m.Doctor) != 1 {
+		t.Fatalf("doctor = %+v", m.Doctor)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEsc})
+	if m.Screen != ScreenDashboard {
+		t.Fatalf("screen = %v", m.Screen)
+	}
+}
+
+func TestSettingsScreen(t *testing.T) {
+	m := New()
+	g := config.DefaultGlobal()
+	m, _ = m.Update(SettingsMsg{Global: g, Path: "/p/x"})
+	if m.Settings == nil {
+		t.Fatal("no settings")
+	}
+	idx := fieldIndex(t, &Form{Fields: m.Settings.Fields}, "global.concurrency")
+	for i := 0; i < idx; i++ {
+		m, _ = m.Update(key('j'))
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if !m.Settings.Editing {
+		t.Fatal("not editing")
+	}
+	for _, r := range "8" {
+		m, _ = m.Update(key(r))
+	}
+	// clear "4" first
+	m.Settings.Fields[idx].Value = "8"
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Settings.Global.Build.Concurrency != 8 {
+		t.Fatalf("global = %+v", m.Settings.Global)
+	}
+	m, effects := m.Update(key('w'))
+	if len(effects) != 1 {
+		t.Fatalf("effects = %+v", effects)
+	}
+	save, ok := effects[0].(SaveSettings)
+	if !ok || save.Global.Build.Concurrency != 8 {
+		t.Fatalf("effect = %+v", effects[0])
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEsc})
+	if m.Screen != ScreenDashboard {
+		t.Fatalf("screen = %v", m.Screen)
+	}
+}
+
+func TestNotesMsg(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	m, _ = m.Update(key('R'))
+	m, _ = m.Update(NotesMsg{Lines: []string{"## What changed", "- feat: x"}})
+	if len(m.Run.Notes) != 2 {
+		t.Fatalf("notes = %+v", m.Run.Notes)
 	}
 }

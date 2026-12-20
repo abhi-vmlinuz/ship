@@ -55,6 +55,23 @@ Give ship an interactive face: a dashboard over every managed project where you 
  j/k move  / filter  r release  v verify  l log  ? help  q quit
 ```
 
+## v2: full operations surface
+
+Everything the CLI can do is reachable without retyping flags, and the UI is
+styled after `ports` (box-drawn panes, colored statuses, footer key bar).
+
+Screens: dashboard, release options form, run screen, settings, doctor, log,
+help. The release form covers every `ship release` flag (bump, tag, targets,
+draft, dry-run, resume, publish-only, no-commit, notes file). The run screen
+shows per-step status, the build target matrix, artifacts, context info,
+previewed release notes and live logs; leaving it keeps the job running and
+`x` aborts it. Settings edits the global config and the selected project's
+`ship.toml` in place (`w` writes them back). Doctor reuses `internal/doctor`,
+the same checks as `ship doctor`. Version editing reuses the version package.
+
+The engine stays in the CLI: the TUI only assembles `release.Options`,
+`release.VerifyOptions` and config writes.
+
 ## Keys
 
 | Key | Action |
