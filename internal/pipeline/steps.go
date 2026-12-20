@@ -272,6 +272,28 @@ func TagStep() Step {
 	}}
 }
 
+// restoreAssets reloads packaged assets from the work dir after a resume.
+func restoreAssets(rc *Context) error {
+	if len(rc.Assets) > 0 {
+		return nil
+	}
+	entries, err := os.ReadDir(rc.WorkDir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasSuffix(name, ".tar.gz") || name == "checksums.txt" || name == "checksums.txt.minisig" {
+			rc.Assets = append(rc.Assets, filepath.Join(rc.WorkDir, name))
+		}
+	}
+	sort.Strings(rc.Assets)
+	return nil
+}
+
 func PublishStep() Step {
 	return Step{Name: "publish", Run: func(ctx context.Context, rc *Context) error {
 		if rc.Provider == nil {
@@ -281,12 +303,17 @@ func PublishStep() Step {
 			logf(rc, "would publish %s with %d assets\n", rc.Tag, len(rc.Assets))
 			return nil
 		}
+		if err := restoreAssets(rc); err != nil {
+			return err
+		}
 		r := provider.Release{
 			Owner: rc.Project.Owner, Repo: rc.Project.Repo,
 			Tag: rc.Tag, Title: rc.Tag, Notes: rc.Notes, Draft: rc.Draft,
 		}
-		if err := rc.Provider.CreateRelease(ctx, r); err != nil {
-			return err
+		if !rc.PublishOnly {
+			if err := rc.Provider.CreateRelease(ctx, r); err != nil {
+				return err
+			}
 		}
 		for _, a := range rc.Assets {
 			if err := rc.Provider.UploadAsset(ctx, rc.Project.Owner, rc.Project.Repo, rc.Tag, a); err != nil {

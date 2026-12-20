@@ -49,6 +49,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runVersion(args[1:], stdout, stderr)
 	case "release":
 		return runRelease(args[1:], stdout, stderr)
+	case "verify":
+		return runVerify(args[1:], stdout, stderr)
+	case "log":
+		return runLog(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "ship: unknown command %q\n\n%s", args[0], usage)
 		return 2

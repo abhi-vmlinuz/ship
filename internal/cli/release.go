@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/semver"
 
 	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/detect"
+	"github.com/abhi-vmlinuz/ship/internal/history"
 	"github.com/abhi-vmlinuz/ship/internal/notes"
 	"github.com/abhi-vmlinuz/ship/internal/pipeline"
 	"github.com/abhi-vmlinuz/ship/internal/provider"
@@ -123,17 +125,23 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 
 	rc := &pipeline.Context{
 		Project: p, Global: g, Tag: tag, Version: version, Targets: targets,
-		Provider: prov, DryRun: *dryRun, Draft: *draft, NoCommit: *noCommit, Notes: rcNotes,
+		Provider: prov, DryRun: *dryRun, Draft: *draft, NoCommit: *noCommit, Notes: rcNotes, PublishOnly: *publishOnly,
 		WorkDir: filepath.Dir(jpath), Journal: journal, Log: stderr,
 	}
 	steps := pipeline.DefaultSteps()
 	if *publishOnly {
-		steps = []pipeline.Step{pipeline.PublishStep()}
+		steps = pipeline.SelectSteps(steps, []string{"publish"})
 	}
 	runner := &pipeline.Runner{Steps: steps, Journal: journal, Resume: *resume}
 	if err := runner.Run(nil, rc); err != nil {
 		fmt.Fprintf(stderr, "ship: %v\n", err)
 		return 1
+	}
+	if !*dryRun {
+		hpath := filepath.Join(config.StateDir(), "history.jsonl")
+		if err := history.Append(hpath, history.Entry{Project: p.Name, Tag: tag, At: time.Now().Format(time.RFC3339)}); err != nil {
+			fmt.Fprintf(stderr, "ship: warning: history: %v\n", err)
+		}
 	}
 	fmt.Fprintf(stdout, "released %s %s\n", p.Name, tag)
 	return 0

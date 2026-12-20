@@ -13,26 +13,42 @@ import (
 
 // Context carries everything a release step needs.
 type Context struct {
-	Project   config.Project
-	Global    config.Global
-	Tag       string
-	Version   string
-	Targets   []adapter.Target
-	Artifacts map[string][]adapter.Artifact
-	Assets    []string
-	Notes     string
-	Provider  provider.Provider
-	DryRun    bool
-	Draft     bool
-	NoCommit  bool
-	WorkDir   string
-	Journal   *Journal
-	Log       io.Writer
+	Project     config.Project
+	Global      config.Global
+	Tag         string
+	Version     string
+	Targets     []adapter.Target
+	Artifacts   map[string][]adapter.Artifact
+	Assets      []string
+	Notes       string
+	Provider    provider.Provider
+	DryRun      bool
+	Draft       bool
+	NoCommit    bool
+	PublishOnly bool
+	WorkDir     string
+	Journal     *Journal
+	Log         io.Writer
 }
 
 type Step struct {
 	Name string
 	Run  func(context.Context, *Context) error
+}
+
+// SelectSteps keeps only the named steps, preserving order.
+func SelectSteps(steps []Step, names []string) []Step {
+	want := map[string]bool{}
+	for _, n := range names {
+		want[n] = true
+	}
+	var out []Step
+	for _, s := range steps {
+		if want[s.Name] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 type Runner struct {
