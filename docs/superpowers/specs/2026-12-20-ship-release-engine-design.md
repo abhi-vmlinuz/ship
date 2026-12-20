@@ -261,7 +261,7 @@ Ordering rule: build and sign happen before the tag is pushed, so a failed build
 - The matching public key is embedded in each app's updater at build time.
 - `ship verify` checks a published release against the configured public key.
 - Release tags are SSH-signed with the existing ed25519 key already on GitHub (`gpg.format=ssh`). If signing is not configured, preflight warns and creates an annotated tag, and `doctor` flags it.
-- Passphrase comes from the terminal prompt, or from `MINISIGN_PASS`/an agent for unattended runs. Unattended signing is a supported path, not an afterthought. ship never stores it.
+- Passphrase handling is minisign's own (terminal prompt). Unattended runs require a passphrase-less key stored 0600; interactive runs use a protected key. ship never stores the passphrase.
 - The per-app updater spec lives alongside this document in `docs/` for now.
 
 ## 15. Providers
@@ -291,7 +291,7 @@ None. Resolved in conversation:
 
 - Targets: `linux/amd64` + `linux/arm64` by default for Go. Rust defaults to the native target and gains arm64 once the rustup target and cross linker are installed; `doctor` reports what each adapter can build.
 - `acer-kbd` is out of scope; system-level tools stay local-only.
-- Unattended signing is supported via `MINISIGN_PASS` or an agent.
+- Unattended signing is supported by using a passphrase-less key; interactive signing uses minisign's prompt.
 
 Settled during the builder check: archive layout, adapters own the build (`install.sh` is payload only), bump commits by default, immediate publish with `--draft` opt-in, SSH-signed tags, updater spec stays in `docs/`.
 
