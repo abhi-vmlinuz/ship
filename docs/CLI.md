@@ -1,0 +1,239 @@
+# ship CLI reference
+
+Developer-side release engine: detect a repo, build, sign and publish releases.
+Installed tools update themselves; `ship` never installs or updates them.
+
+## Conventions
+
+- Flags can appear before or after the project argument: `ship release ./repo --dry-run` works.
+- `[project]` is a registered project name, a path, or omitted for the current directory.
+- Every command accepts `--json` where noted; logs go to stderr, data to stdout.
+- Exit codes: `0` success, `1` failure, `2` usage error.
+
+## Quick start
+
+```sh
+ship add ~/projects/tquery        # detect and register
+ship status tquery                # what was detected
+ship release tquery --dry-run     # the plan, nothing changed
+ship release tquery --bump patch  # for real
+ship verify tquery                # re-download and check signature + checksums
+```
+
+## Commands
+
+### ship add
+
+```
+ship add [path] [--name NAME] [--forge FORGE]
+```
+
+Detects the repo (remote, language, binaries, version sources, payload) and
+writes `ship.toml` when absent. An existing `ship.toml` is merged: only empty
+fields are filled, never overwritten.
+
+```sh
+ship add
+ship add ~/projects/ports
+ship add . --name ports --forge github
+```
+
+### ship scan
+
+```
+ship scan [dir] [--add]
+```
+
+Finds every `.git` repository under a directory. Prints them by default;
+`--add` registers each one (same detection as `add`).
+
+```sh
+ship scan ~/projects
+ship scan ~/projects --add
+```
+
+### ship ls
+
+```
+ship ls [--json]
+```
+
+Fleet overview: name, forge, latest semver tag, whether the tree is dirty.
+
+```sh
+ship ls
+ship ls --json | tq
+```
+
+### ship status
+
+```
+ship status [project] [--json]
+```
+
+One project in detail: path, branch and HEAD, latest tag, whether a release
+exists, adapter and targets, and every version source with its current value.
+
+```sh
+ship status
+ship status tquery --json
+```
+
+### ship version
+
+```
+ship version [project] [show | set X.Y.Z] [--json]
+```
+
+Reads or rewrites every version source. `set` requires each pattern to match
+exactly once; zero or several matches abort without touching the file.
+
+```sh
+ship version tquery
+ship version tquery set 0.2.0
+ship version --json
+```
+
+### ship release
+
+```
+ship release [project] [flags]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--bump patch\|minor\|major` | Next tag from the latest tag (default `patch`) |
+| `--tag vX.Y.Z` | Explicit tag instead of a bump |
+| `--targets linux/amd64,linux/arm64` | Override the target matrix |
+| `--draft` | Create a draft release instead of publishing |
+| `--dry-run` | Print every step, change nothing, write no journal |
+| `--yes` | Skip the confirmation prompt |
+| `--notes-file FILE` | Use release notes from a file |
+| `--resume` | Continue a failed release from its journal |
+| `--publish-only` | Upload only (release already tagged) |
+| `--no-commit` | Do not commit the version bump |
+
+The pipeline: preflight, bump, build, package, sign, tag+push, publish. Build and
+sign finish before the tag is pushed, so a failed build leaves no tag behind.
+
+```sh
+ship release --dry-run
+ship release tquery
+ship release tquery --bump minor
+ship release tquery --tag v0.2.0 --draft
+ship release tquery --targets linux/amd64
+ship release tquery --notes-file CHANGELOG.md
+```
+
+Recovering a failed release:
+
+```sh
+ship release tquery --resume          # continue at the first failed step
+ship release tquery --publish-only    # assets are built and signed, upload only
+ship log tquery                      # what happened last time
+```
+
+### ship verify
+
+```
+ship verify [project] [--tag TAG]
+```
+
+Downloads the release assets, verifies `checksums.txt.minisig` with the
+configured public key, then checks every sha256 in `checksums.txt`.
+
+```sh
+ship verify tquery
+ship verify tquery --tag v0.1.4
+```
+
+### ship log
+
+```
+ship log [-n N] [--json]
+```
+
+Recent successful releases from `~/.local/state/ship/history.jsonl`.
+
+```sh
+ship log
+ship log -n 3 --json
+```
+
+### ship doctor
+
+```
+ship doctor [--json]
+```
+
+Checks toolchains (`git`, `gh`, `minisign`, `go`, `cargo`), the signing key,
+forge authentication, and every registered project. Exits `1` when something
+required is missing.
+
+```sh
+ship doctor
+ship doctor --json
+```
+
+### ship init
+
+```
+ship init [--lang LANG]
+```
+
+Writes `ship.toml` in the current repo without registering it. Use `ship add`
+afterwards (or instead).
+
+```sh
+ship init
+ship init --lang rust
+```
+
+### ship completion
+
+```
+ship completion [bash|zsh|fish]
+```
+
+Prints the completion script. The same files are installed by `make install`.
+
+```sh
+source <(ship completion bash)
+ship completion fish > ~/.config/fish/completions/ship.fish
+```
+
+## Project configuration
+
+`ship.toml` is committed with the project. Detection fills it; you override what
+it got wrong.
+
+```toml
+name = "tquery"
+forge = "github"
+owner = "abhi-vmlinuz"
+repo = "tquery"
+
+[build]
+adapter = "go"
+targets = ["linux/amd64", "linux/arm64"]
+bins = ["tq=."]          # name=package, or name=path for other adapters
+asset = "bundle"          # or "per-bin": one archive per binary
+
+[version]
+files = [{ path = "cmd/cli.go", pattern = 'const Version = "{{version}}"', section = "" }]
+ldflags = "-X main.version={{version}}"
+
+[payload]
+files = ["man/", "completions/"]   # extra files inside the archive
+
+[sign]
+key = ""                  # empty falls back to the global key
+```
+
+Global settings live in `~/.config/ship/config.toml`; the project registry in
+`~/.config/ship/projects.toml`.
+
+## See also
+
+- `man ship`
+- Design: `docs/superpowers/specs/2026-12-20-ship-release-engine-design.md`

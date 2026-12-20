@@ -49,5 +49,7 @@ ship doctor                    # toolchains, keys, auth
 
 ## Documentation
 
+- [CLI reference](docs/CLI.md)
+
 - Design: [docs/superpowers/specs/2026-12-20-ship-release-engine-design.md](docs/superpowers/specs/2026-12-20-ship-release-engine-design.md)
 - Plan: [docs/superpowers/plans/2026-12-20-ship-release-engine.md](docs/superpowers/plans/2026-12-20-ship-release-engine.md)
