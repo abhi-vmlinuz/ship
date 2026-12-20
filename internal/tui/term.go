@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"golang.org/x/term"
@@ -61,7 +62,7 @@ func Run(opts Options) int {
 		if w, h, err := term.GetSize(fd); err == nil {
 			m.Width, m.Height = w, h
 		}
-		fmt.Fprint(out, homeCursor+m.View()+clearBelow)
+		fmt.Fprint(out, frame(m))
 	}
 	execEffects(m, effects, events)
 	render()
@@ -83,6 +84,12 @@ func Run(opts Options) int {
 		}
 		render()
 	}
+}
+
+// frame wraps a rendered view in cursor control. Raw mode disables the
+// kernel's newline translation, so every line break must be an explicit CRLF.
+func frame(m Model) string {
+	return homeCursor + strings.ReplaceAll(m.View(), "\n", "\r\n") + clearBelow
 }
 
 // execEffects performs the side effects Update asked for.

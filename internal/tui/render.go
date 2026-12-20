@@ -53,10 +53,12 @@ func box(title string, lines []string, w, h int) []string {
 		return out
 	}
 	inner := w - 2
-	head := "┌ " + title + " "
-	head = padRight(head, inner-1) + "─┐"
-	if runeLen("┌ "+title+" ─┐") > w {
-		head = truncate("┌ "+title+" ─┐", w)
+	titlePart := "┌ " + title + " "
+	var head string
+	if dashes := w - runeLen(titlePart) - 1; dashes < 0 {
+		head = truncate(titlePart, w)
+	} else {
+		head = titlePart + strings.Repeat("─", dashes) + "┐"
 	}
 	out := []string{head}
 	for i := 0; i < h-2; i++ {
