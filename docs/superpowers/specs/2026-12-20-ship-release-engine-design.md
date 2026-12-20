@@ -32,6 +32,7 @@ They meet at exactly one contract: the release asset layout (Section 9). ship pu
 - Running or triggering CI/CD pipelines.
 - OAuth or token management: authentication is delegated to `gh` / `glab`.
 - Client-side update or install of the tools.
+- Managing system-level tools with udev/DKMS (e.g. `acer-kbd`); they stay local-only.
 - Hosting artifacts anywhere other than the forge (or a local `dist/` directory).
 - Windows and macOS targets for now; Linux only.
 - A web UI.
@@ -79,6 +80,7 @@ Deferred, not rejected. The engine must exist as a CLI first (hooks, cron and sc
 - D6: Builds run locally; GitHub Releases is only the distribution endpoint.
 - D7: Updating installed tools belongs to each app, not to ship.
 - D8: Working name is `ship`.
+- D9: Default targets are `linux/amd64` + `linux/arm64` for Go. Rust uses its native target until the arm64 rustup target and cross linker exist; `doctor` reports what each adapter can actually build.
 
 ## 8. Architecture
 
@@ -155,7 +157,7 @@ This is the contract the per-app updaters rely on.
 ```toml
 [build]
 concurrency = 4
-targets = ["linux/amd64"]
+targets = ["linux/amd64", "linux/arm64"]
 
 [sign]
 key = "~/.config/ship/minisign.key"
@@ -259,7 +261,7 @@ Ordering rule: build and sign happen before the tag is pushed, so a failed build
 - The matching public key is embedded in each app's updater at build time.
 - `ship verify` checks a published release against the configured public key.
 - Release tags are SSH-signed with the existing ed25519 key already on GitHub (`gpg.format=ssh`). If signing is not configured, preflight warns and creates an annotated tag, and `doctor` flags it.
-- Passphrase comes from the terminal prompt, or from `MINISIGN_PASS`/an agent for unattended runs (OQ3). ship never stores it.
+- Passphrase comes from the terminal prompt, or from `MINISIGN_PASS`/an agent for unattended runs. Unattended signing is a supported path, not an afterthought. ship never stores it.
 - The per-app updater spec lives alongside this document in `docs/` for now.
 
 ## 15. Providers
@@ -285,9 +287,11 @@ Ordering rule: build and sign happen before the tag is pushed, so a failed build
 
 ## 18. Open questions
 
-- OQ1: Target matrix - `linux/amd64` only, or `amd64` + `arm64` from day one? Affects whether Rust needs cross targets installed.
-- OQ2: Does `acer-kbd` get released through ship at all? It is a system-level tool with udev rules, DKMS and an `install.sh` manifest. If yes, its payload differs from every other tool's; if not, it stays a local-only project.
-- OQ3: Must releases be able to run unattended (hook, cron), i.e. non-interactive signing via env or agent? Or is a terminal prompt always acceptable?
+None. Resolved in conversation:
+
+- Targets: `linux/amd64` + `linux/arm64` by default for Go. Rust defaults to the native target and gains arm64 once the rustup target and cross linker are installed; `doctor` reports what each adapter can build.
+- `acer-kbd` is out of scope; system-level tools stay local-only.
+- Unattended signing is supported via `MINISIGN_PASS` or an agent.
 
 Settled during the builder check: archive layout, adapters own the build (`install.sh` is payload only), bump commits by default, immediate publish with `--draft` opt-in, SSH-signed tags, updater spec stays in `docs/`.
 
