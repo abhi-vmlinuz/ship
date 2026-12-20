@@ -81,6 +81,7 @@ Deferred, not rejected. The engine must exist as a CLI first (hooks, cron and sc
 - D7: Updating installed tools belongs to each app, not to ship.
 - D8: Working name is `ship`.
 - D9: Default targets are `linux/amd64` + `linux/arm64` for Go. Rust uses its native target until the arm64 rustup target and cross linker exist; `doctor` reports what each adapter can actually build.
+- D10: Asset granularity is per project: `[build].asset = "bundle"` (default) or `"per-bin"`.
 
 ## 8. Architecture
 
@@ -144,7 +145,7 @@ This is the contract the per-app updaters rely on.
 
 - Tag: `vX.Y.Z` (semver, signed).
 - Assets per release:
-  - `<name>_<version>_<os>_<arch>.tar.gz` - version without the leading `v`, one archive per target. The root directory is the archive name minus `.tar.gz`. Inside it: the primary binary as `<name>`, any extra binaries listed in `[build].bins` under their own names, and payload files (man pages, completions, `install.sh` if configured) at their repo-relative paths. Binaries and payload must not collide; detection reports a collision as an error. A repo that needs separate assets per binary registers each as its own ship project.
+  - `<name>_<version>_<os>_<arch>.tar.gz` - version without the leading `v`, one archive per target. The root directory is the archive name minus `.tar.gz`. Inside it: the primary binary as `<name>`, any extra binaries listed in `[build].bins` under their own names, and payload files (man pages, completions, `install.sh` if configured) at their repo-relative paths. Binaries and payload must not collide; detection reports a collision as an error. With `[build].asset = "per-bin"` the release instead carries one archive per binary per target, named `<bin>_<version>_<os>_<arch>.tar.gz`; the payload attaches to the project's primary binary. The default is `"bundle"`.
   - `checksums.txt` - sha256 of every asset, sorted.
   - `checksums.txt.minisig` - minisign signature over `checksums.txt`.
   - `release.json` (optional) - `{name, version, commit, targets, built_at}` for updaters that want metadata without parsing the tag.
@@ -185,6 +186,7 @@ repo = "tquery"
 adapter = "go"
 targets = ["linux/amd64", "linux/arm64"]
 env = ["CGO_ENABLED=0"]
+asset = "bundle" # or "per-bin"
 
 [version]
 files = [{ path = "cmd/cli.go", pattern = 'const Version = "{{version}}"' }]
@@ -246,7 +248,7 @@ Steps, each journaled:
 1. **Preflight** - clean tree, on default branch, tag unused, auth ok, toolchain ok, targets available, signing key unlocks.
 2. **Bump** - patch version files (regex per file), commit `chore(release): vX.Y.Z`. Committing is the default: the tag then points at a clean, versioned commit and `--resume` always restarts from a clean tree. With `--no-commit` the preflight clean-tree rule is relaxed only for steps the journal already marks done.
 3. **Build** - per target, parallel up to `--concurrency`, version injected as the tag. A failed build aborts before anything is pushed.
-4. **Package** - tarball per target with binary + payload.
+4. **Package** - `bundle`: one tarball per target with every binary and the payload; `per-bin`: one tarball per binary per target, payload on the primary binary.
 5. **Checksum + sign** - `checksums.txt`, then `minisign -S`.
 6. **Tag + push** - signed tag, push commit and tag.
 7. **Publish** - notes from commits since the last tag (conventional-commit groups, editable, `--notes-file` overrides), then create the release and upload assets (`--draft` supported).

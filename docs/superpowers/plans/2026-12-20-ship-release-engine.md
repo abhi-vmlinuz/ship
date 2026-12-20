@@ -164,7 +164,7 @@ git commit -m "feat: config paths, global config and project registry"
 
 **Interfaces:**
 - Consumes: nothing from later tasks.
-- Produces: `Project{Name, Forge, Owner, Repo, Path string; Build ProjectBuild; Version ProjectVersion; Payload ProjectPayload; Sign ProjectSign}`, `ProjectBuild{Adapter, Command string; Targets, Env, Bins []string}`, `ProjectVersion{Files []VersionFile; LDFlags string}`, `VersionFile{Path, Pattern string}`, `ProjectPayload{Files []string; Install string}`, `ProjectSign{Key string}`, `LoadProject(dir string) (Project, error)`, `SaveProject(dir string, p Project) error`.
+- Produces: `Project{Name, Forge, Owner, Repo, Path string; Build ProjectBuild; Version ProjectVersion; Payload ProjectPayload; Sign ProjectSign}`, `ProjectBuild{Adapter, Command, Asset string; Targets, Env, Bins []string}`, `ProjectVersion{Files []VersionFile; LDFlags string}`, `VersionFile{Path, Pattern string}`, `ProjectPayload{Files []string; Install string}`, `ProjectSign{Key string}`, `LoadProject(dir string) (Project, error)`, `SaveProject(dir string, p Project) error`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -864,6 +864,11 @@ func TestPackageStepUsesArchiveLayout(t *testing.T) {
 	// build a Context with one artifact and one payload file, run PackageStep,
 	// assert the tarball name is x_0.2.0_linux_amd64.tar.gz and contains root/x and root/man/x.1
 }
+
+func TestPackageStepPerBin(t *testing.T) {
+	// same Context but Project.Build.Asset = "per-bin" with two artifacts,
+	// assert assets are x_0.2.0_linux_amd64.tar.gz and y_0.2.0_linux_amd64.tar.gz
+}
 ```
 
 - [ ] **Step 2: Run to verify it fails**
@@ -879,7 +884,7 @@ Expected: FAIL.
 - **Preflight**: inside a git worktree; `git status --porcelain` empty; branch not detached (`git symbolic-ref --short HEAD`); tag does not exist (`git rev-parse -q --verify refs/tags/<tag>`); signing key exists; each target parses; provider release does not exist.
 - **Bump**: for each version file call `version.Bump`; then `git add -A && git commit -m "chore(release): <tag>"` unless `--no-commit`.
 - **Build**: one `BuildRequest` per target into `WorkDir/<target>`; call `adapter.Get(p.Build.Adapter)`; store artifacts on the context (`Artifacts map[string][]adapter.Artifact`).
-- **Package**: per target, `artifact.Archive(WorkDir/<name>_<version>_<os>_<arch>.tar.gz, root, entries)` with binaries first and payload at repo-relative names; append to `Context.Assets`.
+- **Package**: per target, `artifact.Archive(WorkDir/<name>_<version>_<os>_<arch>.tar.gz, root, entries)` with binaries first and payload at repo-relative names; append to `Context.Assets`. When `Project.Build.Asset == "per-bin"`, emit one archive per binary named `<bin>_<version>_<os>_<arch>.tar.gz` and attach the payload only to the primary (first) binary.
 - **Sign**: write `checksums.txt` via `artifact.Checksums(Assets)`, then `sign.Signer.Sign`; append both to `Assets`.
 - **Tag**: `git tag -s <tag> -m <tag>` (falls back to `-a` with a warning when `git config user.signingkey` is unset); `git push origin <branch>`; `git push origin <tag>`.
 - **Publish**: build notes (Task 14) or use `Context.Notes`; `provider.CreateRelease`; upload each asset.
