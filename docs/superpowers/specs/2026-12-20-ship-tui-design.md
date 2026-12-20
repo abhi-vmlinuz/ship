@@ -60,12 +60,14 @@ Give ship an interactive face: a dashboard over every managed project where you 
 Everything the CLI can do is reachable without retyping flags, and the UI is
 styled after `ports` (box-drawn panes, colored statuses, footer key bar).
 
-Screens: dashboard, release options form, run screen, settings, doctor, log,
-help. The release form covers every `ship release` flag (bump, tag, targets,
-draft, dry-run, resume, publish-only, no-commit, notes file). The run screen
-shows per-step status, the build target matrix, artifacts, context info,
-previewed release notes and live logs; leaving it keeps the job running and
-`x` aborts it. Settings edits the global config and the selected project's
+Screens: dashboard, release options form, settings, doctor, log, help.
+
+The dashboard is the whole surface: a project column plus a pane grid -
+pipeline steps, build target matrix, context info, artifacts, live logs and a
+release notes preview - seeded from the newest journal when idle and updated
+live while a release runs. `x` aborts a running job. The release form covers
+every `ship release` flag (bump, tag, targets, draft, dry-run, resume,
+publish-only, no-commit, notes file). Settings edits the global config and the selected project's
 `ship.toml` in place (`w` writes them back). Doctor reuses `internal/doctor`,
 the same checks as `ship doctor`. Version editing reuses the version package.
 

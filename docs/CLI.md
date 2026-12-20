@@ -201,16 +201,17 @@ the dashboard refreshes every few seconds.
 
 | Screen | Keys |
 | --- | --- |
-| dashboard | `j`/`k` move, `g`/`G` first/last, `/` filter, `r` release options, `v` verify, `s` settings, `d` doctor, `V` set version, `l` log, `?` help, `q` quit |
+| dashboard | `j`/`k` move, `g`/`G` first/last, `/` filter, `r` release options, `v` verify, `s` settings, `d` doctor, `V` set version, `l` log, `x` abort a running job, `?` help, `q` quit |
 | release options | `j`/`k` move, `enter` edit or toggle, `R` start, `esc` cancel |
-| run screen | `esc` back (job keeps running), `x` abort, `l` log |
 | settings | `j`/`k` move, `enter` edit/toggle, `w` save, `esc` close |
 | doctor | `r` re-check, `esc` back |
 
 The release options form covers every `ship release` flag: bump, tag,
 targets, draft, dry-run, resume, publish-only, no-commit and a notes file.
-The run screen tracks each pipeline step, the build target matrix, produced
-artifacts and the live log, and previews the generated release notes.
+The dashboard tracks each pipeline step, the build target matrix, produced
+artifacts, context info, the live log and the release notes preview for the
+selected project - seeded from its newest journal when idle, live during a
+release.
 
 ```sh
 ship tui
