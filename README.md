@@ -26,6 +26,14 @@ go build -o ship .
 go install github.com/abhi-vmlinuz/ship@latest
 ```
 
+For the man page and shell completions:
+
+```sh
+make install   # installs into ~/.local by default
+man ship
+source <(ship completion bash)   # or zsh / fish
+```
+
 ## Usage
 
 ```sh

@@ -23,6 +23,7 @@ commands:
   verify   verify a published release
   log      release history
   init     wire the release convention into a repo
+  completion  print shell completion (bash, zsh, fish)
 `
 
 func Run(args []string, stdout, stderr io.Writer) int {
@@ -57,6 +58,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runDoctor(args[1:], stdout, stderr)
 	case "init":
 		return runInit(args[1:], stdout, stderr)
+	case "completion":
+		return runCompletion(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "ship: unknown command %q\n\n%s", args[0], usage)
 		return 2

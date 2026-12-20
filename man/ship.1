@@ -1,0 +1,79 @@
+.TH SHIP 1 "December 2026" "ship" "User Commands"
+.SH NAME
+ship \- signed release engine for your own projects
+.SH SYNOPSIS
+.B ship
+.I command
+[\fIflags\fR] [\fIproject\fR]
+.SH DESCRIPTION
+.B ship
+turns a git repository into a signed release: it detects the project, bumps
+versions, cross-builds the target matrix, packages tarballs, writes checksums,
+signs them with minisign, tags, pushes and publishes. Every step is journaled,
+so a failed release resumes where it stopped instead of starting over.
+.PP
+It is developer-side tooling only: installed tools update themselves.
+.SH COMMANDS
+.TP
+.B add [path]
+Register a repository. Detection writes
+.I ship.toml
+when absent and merges missing fields when present.
+Flags: \fB\-\-name\fR, \fB\-\-forge\fR.
+.TP
+.B scan [dir] [--add]
+Find git repositories under a directory; register them with \fB\-\-add\fR.
+.TP
+.B ls [--json]
+List registered projects with their latest tag and tree state.
+.TP
+.B status [project] [--json]
+Show detection, version sources and release state for one project.
+.TP
+.B version [project] [show|set X.Y.Z] [--json]
+Show version sources or rewrite them. Each pattern must match exactly once.
+.TP
+.B release [project] [flags]
+Run the release pipeline. Flags: \fB\-\-bump\fR patch|minor|major,
+\fB\-\-tag\fR, \fB\-\-targets\fR, \fB\-\-draft\fR, \fB\-\-dry-run\fR,
+\fB\-\-yes\fR, \fB\-\-notes-file\fR, \fB\-\-resume\fR,
+\fB\-\-publish-only\fR, \fB\-\-no-commit\fR.
+.TP
+.B verify [project] [--tag TAG]
+Download a published release and verify its minisign signature and checksums.
+.TP
+.B log [-n N] [--json]
+Recent releases from the local history.
+.TP
+.B doctor [--json]
+Check toolchains, signing key, forge authentication and registry health.
+.TP
+.B init [--lang LANG]
+Write
+.I ship.toml
+for the current repository.
+.TP
+.B completion [bash|zsh|fish]
+Print a shell completion script.
+.TP
+.B help
+Print usage.
+.SH FILES
+.TP
+.I ~/.config/ship/config.toml
+Global configuration: signing key, public key, default targets, concurrency.
+.TP
+.I ~/.config/ship/projects.toml
+Registry of managed repositories.
+.TP
+.I ship.toml
+Per-repository configuration, committed with the project.
+.TP
+.I ~/.local/state/ship/
+Release journals, build assets and history.
+.SH EXIT STATUS
+0 on success, 1 on failure, 2 on usage errors.
+.SH SEE ALSO
+.BR git (1),
+.BR gh (1),
+.BR minisign (1)
