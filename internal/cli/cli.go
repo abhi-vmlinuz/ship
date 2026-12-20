@@ -45,6 +45,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runLs(args[1:], stdout, stderr)
 	case "status":
 		return runStatus(args[1:], stdout, stderr)
+	case "version":
+		return runVersion(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "ship: unknown command %q\n\n%s", args[0], usage)
 		return 2
