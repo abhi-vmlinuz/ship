@@ -1,5 +1,11 @@
 #compdef ship
 
+_ship_projects() {
+  local -a projects
+  projects=(${(f)"$(ship ls --json 2>/dev/null | grep -o '"name":"[^"]*"' | cut -d'"' -f4)"})
+  _describe -t projects 'project' projects
+}
+
 _ship() {
   local -a commands
   commands=(
@@ -21,28 +27,24 @@ _ship() {
     return
   fi
   case $words[2] in
-    completion)
-      _values 'shell' bash zsh fish
-      ;;
+    add)
+      _arguments '--name[project name]:name:' '--forge[forge]:forge:(github)' '1:path:_files -/' ;;
+    scan)
+      _arguments '--add[register discovered repos]' '1:dir:_files -/' ;;
+    ls|status|doctor)
+      _arguments '--json[json output]' ;;
     version)
-      _values 'action' show set
-      ;;
+      _arguments '1:project:_ship_projects' '2:action:(show set)' ;;
     release)
-      _arguments \
-        '--bump[version bump]:bump:(patch minor major)' \
-        '--tag[explicit tag]:tag:' \
-        '--targets[target matrix]:targets:' \
-        '--draft[draft release]' \
-        '--dry-run[print commands only]' \
-        '--yes[no prompts]' \
-        '--notes-file[release notes file]:file:_files' \
-        '--resume[resume from journal]' \
-        '--publish-only[only upload the release]' \
-        '--no-commit[do not commit the version bump]'
-      ;;
-    status|verify|log)
-      _arguments '*:project:($(ship ls --json 2>/dev/null | grep -o "\"name\":\"[^\"]*\"" | cut -d'"' -f4))'
-      ;;
+      _arguments         '--bump[bump]:bump:(patch minor major)'         '--tag[tag]:tag:'         '--targets[targets]:targets:(linux/amd64 linux/arm64)'         '--draft[draft release]'         '--dry-run[dry run]'         '--yes[no prompts]'         '--notes-file[release notes]:file:_files'         '--resume[resume from journal]'         '--publish-only[publish only]'         '--no-commit[no commit]'         '1:project:_ship_projects' ;;
+    verify)
+      _arguments '--tag[tag]:tag:($(git tag --list 2>/dev/null))' '1:project:_ship_projects' ;;
+    log)
+      _arguments '-n[entries]:n:' '--json[json output]' '1:project:_ship_projects' ;;
+    init)
+      _arguments '--lang[adapter]:(go rust node python shell generic)' ;;
+    completion)
+      _values 'shell' bash zsh fish ;;
   esac
 }
 

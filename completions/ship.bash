@@ -1,51 +1,58 @@
 # Bash completion for ship
 
 _ship_completions() {
-    local cur prev commands projects
+    local cur prev cmd opts global_opts
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    commands="add scan ls status doctor version release verify log init completion help"
+    cmd="${COMP_WORDS[1]}"
+    global_opts="-h --help --version"
 
-    case "${prev}" in
-        completion)
-            COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur}") )
-            return 0
-            ;;
-        version)
-            COMPREPLY=( $(compgen -W "show set" -- "${cur}") )
-            return 0
-            ;;
+    case "$prev" in
         --bump)
-            COMPREPLY=( $(compgen -W "patch minor major" -- "${cur}") )
-            return 0
-            ;;
+            COMPREPLY=( $(compgen -W "patch minor major" -- "$cur") ); return 0 ;;
         --targets)
-            COMPREPLY=( $(compgen -W "linux/amd64 linux/arm64" -- "${cur}") )
-            return 0
-            ;;
+            COMPREPLY=( $(compgen -W "linux/amd64 linux/arm64" -- "$cur") ); return 0 ;;
+        --lang)
+            COMPREPLY=( $(compgen -W "go rust node python shell generic" -- "$cur") ); return 0 ;;
+        --forge)
+            COMPREPLY=( $(compgen -W "github" -- "$cur") ); return 0 ;;
+        --tag)
+            if [ "$cmd" = verify ]; then
+                COMPREPLY=( $(compgen -W "$(git tag --list 2>/dev/null)" -- "$cur") )
+            fi
+            return 0 ;;
         --notes-file)
-            COMPREPLY=( $(compgen -f -- "${cur}") )
-            return 0
-            ;;
+            COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
     esac
 
-    if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--json --dry-run --yes --draft --resume --publish-only --no-commit --tag --bump --targets --notes-file --name --forge --add --lang --version --help" -- "${cur}") )
+    if [[ "$cur" == -* ]]; then
+        case "$cmd" in
+            add)     opts="--name --forge" ;;
+            scan)    opts="--add" ;;
+            ls|status|doctor|version) opts="--json" ;;
+            release) opts="--bump --tag --targets --draft --dry-run --yes --notes-file --resume --publish-only --no-commit" ;;
+            verify)  opts="--tag" ;;
+            log)     opts="-n --json" ;;
+            init)    opts="--lang" ;;
+            *)       opts="" ;;
+        esac
+        COMPREPLY=( $(compgen -W "$opts $global_opts" -- "$cur") )
         return 0
     fi
 
-    if [[ ${COMP_CWORD} -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "${commands}" -- "${cur}") )
+    if [[ $COMP_CWORD -eq 1 ]]; then
+        COMPREPLY=( $(compgen -W "add scan ls status doctor version release verify log init completion help" -- "$cur") )
         return 0
     fi
 
-    case "${COMP_WORDS[1]}" in
-        status|release|verify|version)
-            projects=$(ship ls --json 2>/dev/null | grep -o '"name":"[^"]*"' | cut -d'"' -f4)
-            COMPREPLY=( $(compgen -W "${projects}" -- "${cur}") )
-            return 0
-            ;;
+    case "$cmd" in
+        completion)
+            COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ) ;;
+        version)
+            COMPREPLY=( $(compgen -W "show set" -- "$cur") ) ;;
+        status|release|verify|log)
+            COMPREPLY=( $(compgen -W "$(ship ls --json 2>/dev/null | grep -o '"name":"[^"]*"' | cut -d'"' -f4)" -- "$cur") ) ;;
     esac
 }
 
