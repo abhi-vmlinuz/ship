@@ -1,25 +1,14 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
-	"time"
 
-	"golang.org/x/mod/semver"
-
-	"github.com/abhi-vmlinuz/ship/internal/adapter"
-	"github.com/abhi-vmlinuz/ship/internal/config"
-	"github.com/abhi-vmlinuz/ship/internal/detect"
-	"github.com/abhi-vmlinuz/ship/internal/history"
-	"github.com/abhi-vmlinuz/ship/internal/notes"
-	"github.com/abhi-vmlinuz/ship/internal/pipeline"
-	"github.com/abhi-vmlinuz/ship/internal/provider"
+	"github.com/abhi-vmlinuz/ship/internal/release"
 )
 
 func runRelease(args []string, stdout, stderr io.Writer) int {
@@ -48,162 +37,25 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ship: %v\n", err)
 		return 1
 	}
-	p, err := config.LoadProject(dir)
+	opts := release.Options{
+		Dir: dir, Tag: *tagFlag, Bump: *bump, Targets: *targetsFlag, Draft: *draft,
+		DryRun: *dryRun, NotesFile: *notesFile, Resume: *resume, PublishOnly: *publishOnly,
+		NoCommit: *noCommit, Log: stderr,
+	}
+	if !*yes && !*dryRun && stdinIsTerminal() {
+		opts.Confirm = func(prompt string) bool { return confirm(os.Stdin, stderr, prompt) }
+	}
+	res, err := release.Run(context.Background(), opts)
 	if err != nil {
 		fmt.Fprintf(stderr, "ship: %v\n", err)
 		return 1
 	}
-	g, err := config.LoadGlobal()
-	if err != nil {
-		fmt.Fprintf(stderr, "ship: %v\n", err)
-		return 1
-	}
-
-	tag := *tagFlag
-	if *publishOnly && tag == "" {
-		t, err := latestJournalTag(p.Name)
-		if err != nil {
-			fmt.Fprintf(stderr, "ship: %v\n", err)
-			return 1
-		}
-		tag = t
-	}
-	if tag == "" {
-		latest := "-"
-		if repo, err := detect.Repo(dir); err == nil {
-			latest = latestTag(repo.Tags)
-		}
-		tag, err = nextTag(latest, *bump)
-		if err != nil {
-			fmt.Fprintf(stderr, "ship: %v\n", err)
-			return 1
-		}
-	}
-	version := strings.TrimPrefix(tag, "v")
-
-	ad, _ := adapter.Get(p.Build.Adapter)
-	targets, err := resolveTargets(p.Build.Targets, g.Build.Targets, *targetsFlag, ad)
-	if err != nil {
-		fmt.Fprintf(stderr, "ship: %v\n", err)
-		return 1
-	}
-
-	rcNotes := ""
-	var prov provider.Provider
-	if p.Forge != "" {
-		prov, err = provider.New(p.Forge)
-		if err != nil && !*dryRun {
-			fmt.Fprintf(stderr, "ship: %v\n", err)
-			return 1
-		}
-	}
-
-	jpath := pipeline.JournalPath(p.Name, tag)
-	journal, err := pipeline.LoadJournal(jpath)
-	if err != nil {
-		fmt.Fprintf(stderr, "ship: %v\n", err)
-		return 1
-	}
-	journal.Tag = tag
-
-	if !*dryRun {
-		latest := ""
-		if repo, err := detect.Repo(dir); err == nil && len(repo.Tags) > 0 {
-			latest = latestTag(repo.Tags)
-		}
-		if *notesFile != "" {
-			b, err := os.ReadFile(*notesFile)
-			if err != nil {
-				fmt.Fprintf(stderr, "ship: %v\n", err)
-				return 1
-			}
-			rcNotes = string(b)
-		} else if n, err := notes.Generate(dir, latest, "HEAD"); err == nil {
-			rcNotes = n
-		}
-	}
-
-	rc := &pipeline.Context{
-		Project: p, Global: g, Tag: tag, Version: version, Targets: targets,
-		Provider: prov, DryRun: *dryRun, Draft: *draft, NoCommit: *noCommit, Notes: rcNotes, PublishOnly: *publishOnly,
-		WorkDir: filepath.Join(config.StateDir(), p.Name, tag), Journal: journal, Log: stderr,
-	}
-	if *resume || *publishOnly {
-		rc.Assets = append(rc.Assets, journal.Assets...)
-	}
-	steps := pipeline.DefaultSteps()
-	if *publishOnly {
-		steps = pipeline.SelectSteps(steps, []string{"publish"})
-	}
-	if !*dryRun && !*yes && stdinIsTerminal() {
-		if !confirm(os.Stdin, stderr, fmt.Sprintf("release %s %s? [y/N] ", p.Name, tag)) {
-			fmt.Fprintln(stderr, "aborted")
-			return 1
-		}
-	}
-	runner := &pipeline.Runner{Steps: steps, Journal: journal, Resume: *resume}
-	if err := runner.Run(nil, rc); err != nil {
-		fmt.Fprintf(stderr, "ship: %v\n", err)
-		return 1
-	}
-	if !*dryRun {
-		hpath := filepath.Join(config.StateDir(), "history.jsonl")
-		if err := history.Append(hpath, history.Entry{Project: p.Name, Tag: tag, At: time.Now().Format(time.RFC3339)}); err != nil {
-			fmt.Fprintf(stderr, "ship: warning: history: %v\n", err)
-		}
-	}
-	if *dryRun {
-		fmt.Fprintf(stdout, "dry run: %s %s (nothing changed)\n", p.Name, tag)
+	if res.DryRun {
+		fmt.Fprintf(stdout, "dry run: %s %s (nothing changed)\n", res.Project, res.Tag)
 		return 0
 	}
-	fmt.Fprintf(stdout, "released %s %s\n", p.Name, tag)
+	fmt.Fprintf(stdout, "released %s %s\n", res.Project, res.Tag)
 	return 0
-}
-
-// latestJournalTag finds the most recent release journal for a project.
-func latestJournalTag(project string) (string, error) {
-	matches, _ := filepath.Glob(filepath.Join(config.StateDir(), project, "v*.json"))
-	if len(matches) == 0 {
-		return "", fmt.Errorf("no release journal for %s; pass --tag", project)
-	}
-	sort.Slice(matches, func(i, j int) bool {
-		fi, _ := os.Stat(matches[i])
-		fj, _ := os.Stat(matches[j])
-		return fi.ModTime().After(fj.ModTime())
-	})
-	return strings.TrimSuffix(filepath.Base(matches[0]), ".json"), nil
-}
-
-// nextTag returns the tag after applying bump to the latest tag.
-func nextTag(latest, bump string) (string, error) {
-	if latest == "" || latest == "-" {
-		return "v0.1.0", nil
-	}
-	if !semver.IsValid(latest) {
-		return "", fmt.Errorf("latest tag %q is not semver", latest)
-	}
-	parts := strings.Split(strings.TrimPrefix(latest, "v"), ".")
-	nums := make([]int, 3)
-	for i := 0; i < 3 && i < len(parts); i++ {
-		n, err := strconv.Atoi(parts[i])
-		if err != nil {
-			return "", fmt.Errorf("latest tag %q is not semver", latest)
-		}
-		nums[i] = n
-	}
-	switch bump {
-	case "", "patch":
-		nums[2]++
-	case "minor":
-		nums[1]++
-		nums[2] = 0
-	case "major":
-		nums[0]++
-		nums[1], nums[2] = 0, 0
-	default:
-		return "", fmt.Errorf("unknown bump %q", bump)
-	}
-	return fmt.Sprintf("v%d.%d.%d", nums[0], nums[1], nums[2]), nil
 }
 
 func confirm(r io.Reader, w io.Writer, prompt string) bool {
@@ -229,36 +81,4 @@ func stdinIsTerminal() bool {
 		return true
 	}
 	return !os.SameFile(info, nullInfo)
-}
-
-// resolveTargets picks flag > project > global > adapter defaults.
-func resolveTargets(projectTargets, globalTargets []string, flagTargets string, ad adapter.Adapter) ([]adapter.Target, error) {
-	names := projectTargets
-	if len(names) == 0 {
-		names = globalTargets
-	}
-	if flagTargets != "" {
-		names = strings.Split(flagTargets, ",")
-	}
-	if len(names) == 0 && ad != nil {
-		for _, t := range ad.DefaultTargets() {
-			names = append(names, t.String())
-		}
-	}
-	seen := map[string]bool{}
-	var out []adapter.Target
-	for _, s := range names {
-		tg, err := adapter.ParseTarget(strings.TrimSpace(s))
-		if err != nil {
-			return nil, err
-		}
-		if !seen[tg.String()] {
-			seen[tg.String()] = true
-			out = append(out, tg)
-		}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("no targets configured")
-	}
-	return out, nil
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/release"
 )
 
 func TestScanAddRegistersProject(t *testing.T) {
@@ -45,7 +46,7 @@ func TestConfirm(t *testing.T) {
 
 func TestResolveTargetsFallsBackToAdapter(t *testing.T) {
 	ad, _ := adapter.Get("go")
-	ts, err := resolveTargets(nil, nil, "", ad)
+	ts, err := release.ResolveTargets(nil, nil, "", ad)
 	if err != nil || len(ts) != 2 {
 		t.Fatalf("%v %v", ts, err)
 	}
@@ -53,7 +54,7 @@ func TestResolveTargetsFallsBackToAdapter(t *testing.T) {
 
 func TestResolveTargetsPrefersFlag(t *testing.T) {
 	ad, _ := adapter.Get("go")
-	ts, err := resolveTargets([]string{"linux/amd64"}, []string{"linux/arm64"}, "linux/arm64", ad)
+	ts, err := release.ResolveTargets([]string{"linux/amd64"}, []string{"linux/arm64"}, "linux/arm64", ad)
 	if err != nil || len(ts) != 1 || ts[0].Arch != "arm64" {
 		t.Fatalf("%v %v", ts, err)
 	}

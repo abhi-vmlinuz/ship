@@ -10,6 +10,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/detect"
+	"github.com/abhi-vmlinuz/ship/internal/release"
 	"github.com/abhi-vmlinuz/ship/internal/ui"
 	"github.com/abhi-vmlinuz/ship/internal/version"
 )
@@ -69,7 +70,7 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	if repo, err := detect.Repo(dir); err == nil {
 		st.Forge, st.Owner, st.Repo = repo.Forge, repo.Owner, repo.Name
 		st.Branch, st.Head, st.Dirty = repo.Branch, repo.Head, repo.Dirty
-		st.LatestTag = latestTag(repo.Tags)
+		st.LatestTag = release.LatestTag(repo.Tags)
 		if st.Name == "" {
 			st.Name = repo.Name
 		}

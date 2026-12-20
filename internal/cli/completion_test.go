@@ -26,7 +26,6 @@ func TestCompletionRejectsUnknownShell(t *testing.T) {
 	}
 }
 
-
 func completionScript(t *testing.T, shellName string) string {
 	t.Helper()
 	var out, errb bytes.Buffer

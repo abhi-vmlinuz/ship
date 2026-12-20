@@ -6,10 +6,9 @@ import (
 	"io"
 	"path/filepath"
 
-	"golang.org/x/mod/semver"
-
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/detect"
+	"github.com/abhi-vmlinuz/ship/internal/release"
 	"github.com/abhi-vmlinuz/ship/internal/ui"
 )
 
@@ -41,7 +40,7 @@ func runLs(args []string, stdout, stderr io.Writer) int {
 		}
 		if st, err := detect.Repo(path); err == nil {
 			r.Forge = st.Forge
-			r.Latest = latestTag(st.Tags)
+			r.Latest = release.LatestTag(st.Tags)
 			r.Dirty = st.Dirty
 			if r.Name == "" {
 				r.Name = st.Name
@@ -68,18 +67,4 @@ func runLs(args []string, stdout, stderr io.Writer) int {
 	}
 	ui.Table(stdout, []string{"NAME", "FORGE", "LATEST", "TREE"}, table)
 	return 0
-}
-
-// latestTag returns the highest valid semver tag, or "-".
-func latestTag(tags []string) string {
-	best := ""
-	for _, t := range tags {
-		if semver.IsValid(t) && (best == "" || semver.Compare(t, best) > 0) {
-			best = t
-		}
-	}
-	if best == "" {
-		return "-"
-	}
-	return best
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/detect"
+	"github.com/abhi-vmlinuz/ship/internal/release"
 	"github.com/abhi-vmlinuz/ship/internal/ui"
 	"github.com/abhi-vmlinuz/ship/internal/version"
 )
@@ -52,7 +53,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	}
 	out := versionOut{Tag: "-"}
 	if repo, err := detect.Repo(dir); err == nil {
-		out.Tag = latestTag(repo.Tags)
+		out.Tag = release.LatestTag(repo.Tags)
 	}
 
 	switch action {
