@@ -145,7 +145,7 @@ This is the contract the per-app updaters rely on.
 
 - Tag: `vX.Y.Z` (semver, signed).
 - Assets per release:
-  - `<name>_<version>_<os>_<arch>.tar.gz` - version without the leading `v`, one archive per target. The root directory is the archive name minus `.tar.gz`. Inside it: the primary binary as `<name>`, any extra binaries listed in `[build].bins` under their own names, and payload files (man pages, completions, `install.sh` if configured) at their repo-relative paths. Binaries and payload must not collide; detection reports a collision as an error. With `[build].asset = "per-bin"` the release instead carries one archive per binary per target, named `<bin>_<version>_<os>_<arch>.tar.gz`; the payload attaches to the project's primary binary. The default is `"bundle"`.
+  - `<name>_<version>_<os>_<arch>.tar.gz` - version without the leading `v`, one archive per target. The root directory is the archive name minus `.tar.gz`. Inside it: the binaries under their configured names (the first is the primary), and payload files (man pages, completions, `install.sh` if configured) at their repo-relative paths. Binaries and payload must not collide; detection reports a collision as an error. With `[build].asset = "per-bin"` the release instead carries one archive per binary per target, named `<bin>_<version>_<os>_<arch>.tar.gz`; the payload attaches to the project's primary binary. The default is `"bundle"`.
   - `checksums.txt` - sha256 of every asset, sorted.
   - `checksums.txt.minisig` - minisign signature over `checksums.txt`.
   - `release.json` (optional) - `{name, version, commit, targets, built_at}` for updaters that want metadata without parsing the tag.
