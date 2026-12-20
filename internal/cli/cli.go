@@ -37,6 +37,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "--help", "-h", "help":
 		fmt.Fprint(stdout, usage)
 		return 0
+	case "add":
+		return runAdd(args[1:], stdout, stderr)
+	case "scan":
+		return runScan(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "ship: unknown command %q\n\n%s", args[0], usage)
 		return 2
