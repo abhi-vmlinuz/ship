@@ -1,0 +1,44 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+)
+
+// Version is set at build time via -ldflags.
+var Version = "dev"
+
+const usage = `ship - signed release engine
+
+usage: ship <command> [flags]
+
+commands:
+  add      register a repository
+  scan     discover repositories
+  ls       list registered projects
+  status   show project detail
+  doctor   check the environment
+  version  show or set the project version
+  release  build, sign and publish a release
+  verify   verify a published release
+  log      release history
+  init     wire the release convention into a repo
+`
+
+func Run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	switch args[0] {
+	case "--version":
+		fmt.Fprintf(stdout, "ship %s\n", Version)
+		return 0
+	case "--help", "-h", "help":
+		fmt.Fprint(stdout, usage)
+		return 0
+	default:
+		fmt.Fprintf(stderr, "ship: unknown command %q\n\n%s", args[0], usage)
+		return 2
+	}
+}
