@@ -30,7 +30,11 @@ These are the failure modes most likely to bite a real user. Each has a test in 
 2. An existing tag or existing release must refuse; nothing is overwritten or force-moved. (Task 13)
 3. Payload paths that escape the archive (`../x`, `/abs`) must be rejected at packaging. (Task 10)
 4. A version pattern matching zero or several places must error, never silently pick one. (Task 9)
-5. Dry-run output and logs must never print secrets (passphrases, env values from the signing step). (Task 11)
+5. Dry-run output must never print secret env values from a project's build config. (Task 13)
+
+## Deferred (not in this plan)
+
+GitLab provider, optional `release.json` asset, the TUI, and the per-app updater spec. Each is a separate follow-up plan.
 
 ---
 
@@ -160,7 +164,7 @@ git commit -m "feat: config paths, global config and project registry"
 
 **Interfaces:**
 - Consumes: nothing from later tasks.
-- Produces: `Project{Name, Forge, Owner, Repo, Path string; Build ProjectBuild; Version ProjectVersion; Payload ProjectPayload; Sign ProjectSign}`, `ProjectBuild{Adapter, Command string; Targets, Env, Bins []string}`, `ProjectVersion{Files []VersionFile; LDFlags string}`, `VersionFile{Path, Pattern string}`, `ProjectPayload{Files []string; Install string}`, `ProjectSign{Key string}`, `LoadProject(dir string) (Project, error)`, `SaveProject(Project) error`.
+- Produces: `Project{Name, Forge, Owner, Repo, Path string; Build ProjectBuild; Version ProjectVersion; Payload ProjectPayload; Sign ProjectSign}`, `ProjectBuild{Adapter, Command string; Targets, Env, Bins []string}`, `ProjectVersion{Files []VersionFile; LDFlags string}`, `VersionFile{Path, Pattern string}`, `ProjectPayload{Files []string; Install string}`, `ProjectSign{Key string}`, `LoadProject(dir string) (Project, error)`, `SaveProject(dir string, p Project) error`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -728,13 +732,13 @@ git add internal/sign
 git commit -m "feat: minisign signing and verification"
 ```
 
-### Task 12: Journal and pipeline runner
+### Task 12: Journal, pipeline runner and provider seam
 
 **Files:**
-- Create: `internal/pipeline/journal.go`, `internal/pipeline/pipeline.go`, `internal/pipeline/pipeline_test.go`
+- Create: `internal/pipeline/journal.go`, `internal/pipeline/pipeline.go`, `internal/pipeline/pipeline_test.go`, `internal/provider/provider.go`
 
 **Interfaces:**
-- Produces: `pipeline.Step{Name string; Run func(context.Context, *Context) error}`, `pipeline.Context{Tag string; WorkDir string; Journal *Journal; Log io.Writer}`, `pipeline.Runner{Steps []Step; Journal *Journal; Resume bool}`, `(Runner) Run(ctx context.Context, rc *Context) error`, `pipeline.Journal{Tag string; Steps map[string]StepState}`, `StepState{Status, Error, StartedAt, FinishedAt string}`, `LoadJournal(path string) (*Journal, error)`, `(Journal) Save(path string) error`, `JournalPath(project, tag string) string`.
+- Produces: `pipeline.Step{Name string; Run func(context.Context, *Context) error}`, `pipeline.Context{Project config.Project; Global config.Global; Tag, Version, WorkDir string; Targets []adapter.Target; Artifacts map[string][]adapter.Artifact; Assets []string; Notes string; Provider provider.Provider; DryRun bool; Journal *Journal; Log io.Writer}`, `pipeline.Runner{Steps []Step; Journal *Journal; Resume bool}`, `(Runner) Run(ctx context.Context, rc *Context) error`, `pipeline.Journal{Tag string; Steps map[string]StepState}`, `StepState{Status, Error, StartedAt, FinishedAt string}`, `LoadJournal(path string) (*Journal, error)`, `(Journal) Save(path string) error`, `JournalPath(project, tag string) string`; `provider.Provider` interface (`Name() string; AuthStatus(ctx) error; ReleaseExists(ctx, owner, repo, tag string) (bool, error); CreateRelease(ctx, Release) error; UploadAsset(ctx, owner, repo, tag, path string) error; ListAssets(ctx, owner, repo, tag string) ([]string, error); DownloadAsset(ctx, owner, repo, tag, name, destDir string) error`), `provider.Release{Owner, Repo, Tag, Title, Notes string; Draft bool}`, `provider.Register(name string, f func() Provider)`, `provider.New(name string) (Provider, error)`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -794,11 +798,11 @@ git commit -m "feat: journaled pipeline runner with resume"
 ### Task 13: Release steps, local provider, `release` command
 
 **Files:**
-- Create: `internal/provider/provider.go`, `internal/provider/local.go`, `internal/pipeline/steps.go`, `internal/cli/release.go`, `internal/cli/release_test.go`
+- Create: `internal/provider/local.go`, `internal/pipeline/steps.go`, `internal/cli/release.go`, `internal/cli/release_test.go`
 
 **Interfaces:**
 - Consumes: Tasks 3, 4, 10, 11, 12.
-- Produces: `provider.Provider` interface (`Name() string; AuthStatus(ctx) error; ReleaseExists(ctx, owner, repo, tag string) (bool, error); CreateRelease(ctx, Release) error; UploadAsset(ctx, owner, repo, tag, path string) error; ListAssets(ctx, owner, repo, tag string) ([]string, error); DownloadAsset(ctx, owner, repo, tag, name, destDir string) error`), `provider.Release{Owner, Repo, Tag, Title, Notes string; Draft bool}`, `provider.New(name string) (Provider, error)`, `pipeline.PreflightStep()`, `BumpStep()`, `BuildStep()`, `PackageStep()`, `SignStep()`, `TagStep()`, `PublishStep()`, `VerifyStep()`, `DefaultSteps() []Step`.
+- Produces: the `local` provider named `"local"` (registered via `provider.Register`), `pipeline.PreflightStep()`, `BumpStep()`, `BuildStep()`, `PackageStep()`, `SignStep()`, `TagStep()`, `PublishStep()`, `VerifyStep()`, `DefaultSteps() []Step`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -815,6 +819,36 @@ func TestPreflightRefusesExistingTag(t *testing.T) {
 	run(t, repo, "git", "tag", "v1.0.0")
 	rc := &pipeline.Context{Project: config.Project{Path: repo, Name: "x"}, Tag: "v1.0.0"}
 	if err := pipeline.PreflightStep().Run(context.Background(), rc); err == nil { t.Fatal("want error") }
+}
+
+func TestPreflightRefusesDetachedHead(t *testing.T) {
+	repo := initRepo(t)
+	run(t, repo, "git", "checkout", "--detach")
+	rc := &pipeline.Context{Project: config.Project{Path: repo, Name: "x"}, Tag: "v1.0.0"}
+	if err := pipeline.PreflightStep().Run(context.Background(), rc); err == nil { t.Fatal("want error") }
+}
+
+type existingRelease struct{ provider.Provider }
+
+func (existingRelease) ReleaseExists(context.Context, string, string, string) (bool, error) {
+	return true, nil
+}
+
+func TestPreflightRefusesExistingRelease(t *testing.T) {
+	repo := initRepo(t)
+	rc := &pipeline.Context{Project: config.Project{Path: repo, Name: "x"}, Tag: "v1.0.0", Provider: existingRelease{}}
+	if err := pipeline.PreflightStep().Run(context.Background(), rc); err == nil { t.Fatal("want error") }
+}
+
+func TestDryRunDoesNotLeakBuildEnv(t *testing.T) {
+	var log strings.Builder
+	rc := &pipeline.Context{
+		Project: config.Project{Name: "x", Build: config.ProjectBuild{Adapter: "go", Bins: []string{"x=."}, Env: []string{"TOKEN=s3cret"}}},
+		Targets: []adapter.Target{{OS: "linux", Arch: "amd64"}},
+		DryRun:  true, Log: &log,
+	}
+	if err := pipeline.BuildStep().Run(context.Background(), rc); err != nil { t.Fatal(err) }
+	if strings.Contains(log.String(), "s3cret") { t.Fatalf("leaked env: %s", log.String()) }
 }
 
 func TestBumpStepEditsVersionFiles(t *testing.T) {
@@ -937,32 +971,32 @@ git commit -m "feat: GitHub provider and conventional-commit notes"
 
 **Files:**
 - Modify: `internal/cli/release.go`, `internal/pipeline/steps.go`
-- Create: `internal/cli/verify.go`, `internal/cli/log.go`, `internal/cli/resume_test.go`
+- Create: `internal/cli/verify.go`, `internal/cli/log.go`, `internal/cli/resume_test.go`, `internal/history/history.go`, `internal/history/history_test.go`
 
 **Interfaces:**
 - Consumes: Tasks 12-14.
-- Produces: working `--resume` and `--publish-only`; `ship verify [project] [--tag]`; `ship log [project] [-n]`.
+- Produces: working `--resume` and `--publish-only`; `ship verify [project] [--tag]`; `ship log [project] [-n]`; `history.Entry{Project, Tag string; Targets []string; At string}`, `history.Append(path string, e Entry) error`, `history.Read(path string, n int) ([]Entry, error)`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```go
 func TestPublishOnlySkipsBuild(t *testing.T) {
-	// journal with build/package/sign/tag done; runner in publish-only mode must run only publish
 	var ran []string
-	steps := []Step{
-		{Name: "build", Run: func(context.Context, *Context) error { ran = append(ran, "build"); return nil }},
-		{Name: "publish", Run: func(context.Context, *Context) error { ran = append(ran, "publish"); return nil }},
+	steps := []pipeline.Step{
+		{Name: "build", Run: func(context.Context, *pipeline.Context) error { ran = append(ran, "build"); return nil }},
+		{Name: "publish", Run: func(context.Context, *pipeline.Context) error { ran = append(ran, "publish"); return nil }},
 	}
-	// implementation exposes SelectSteps(steps, []string{"publish"})
-	got := SelectSteps(steps, []string{"publish"})
-	for _, s := range got { s.Run(context.Background(), &Context{}) }
+	got := pipeline.SelectSteps(steps, []string{"publish"})
+	for _, s := range got {
+		s.Run(context.Background(), &pipeline.Context{})
+	}
 	if strings.Join(ran, ",") != "publish" { t.Fatalf("ran = %v", ran) }
 }
 
 func TestHistoryAppendAndRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.jsonl")
-	AppendHistory(path, HistoryEntry{Project: "tquery", Tag: "v0.1.4"})
-	entries, err := ReadHistory(path, 1)
+	history.Append(path, history.Entry{Project: "tquery", Tag: "v0.1.4"})
+	entries, err := history.Read(path, 1)
 	if err != nil || len(entries) != 1 || entries[0].Tag != "v0.1.4" { t.Fatalf("%v %v", entries, err) }
 }
 ```
