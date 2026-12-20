@@ -22,7 +22,7 @@ func (goAdapter) DefaultTargets() []Target {
 }
 
 var (
-	goVersionRE   = regexp.MustCompile(`(?m)^\s*(?:const|var)\s+[Vv]ersion\s*=\s*"([^"]+)"`)
+	goVersionRE   = regexp.MustCompile(`(?m)^[ \t]*(?:const|var)[ \t]+[Vv]ersion[ \t]*=[ \t]*"([^"]+)"`)
 	makeLdflagsRE = regexp.MustCompile(`-X\s+[\w./]+(?:version|Version)=[^\s"']+`)
 )
 
@@ -48,7 +48,7 @@ func (goAdapter) Detect(dir string) (*Detection, bool) {
 			return nil
 		}
 		if e.IsDir() {
-			if e.Name() == "vendor" || e.Name() == ".git" {
+			if e.Name() == "vendor" || e.Name() == ".git" || e.Name() == "testdata" {
 				return filepath.SkipDir
 			}
 			return nil

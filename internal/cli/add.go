@@ -69,6 +69,7 @@ func mergeProject(dst, src config.Project) (config.Project, bool) {
 	set(&dst.Owner, src.Owner)
 	set(&dst.Repo, src.Repo)
 	set(&dst.Build.Adapter, src.Build.Adapter)
+	set(&dst.Sign.Key, src.Sign.Key)
 	if len(dst.Build.Targets) == 0 && len(src.Build.Targets) > 0 {
 		dst.Build.Targets = src.Build.Targets
 		changed = true
@@ -128,6 +129,9 @@ func addProject(abs, name, forge string) (config.Project, []string, error) {
 		if src.Kind == adapter.VersionRegex {
 			p.Version.Files = append(p.Version.Files, config.VersionFile{Path: src.Path, Pattern: src.Pattern, Section: src.Section})
 		}
+	}
+	if p.Sign.Key == "" {
+		p.Sign.Key = g.Sign.Key
 	}
 	if name != "" {
 		p.Name = name

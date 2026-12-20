@@ -4,6 +4,7 @@ import (
 	"context"
 	"debug/elf"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,6 +34,24 @@ func TestGoDetect(t *testing.T) {
 	}
 	if len(d.VersionSources) != 1 || !strings.Contains(d.VersionSources[0].Pattern, "{{version}}") {
 		t.Fatalf("version sources = %+v", d.VersionSources)
+	}
+	if strings.HasPrefix(d.VersionSources[0].Pattern, "\\n") {
+		t.Fatalf("pattern captures a leading newline: %q", d.VersionSources[0].Pattern)
+	}
+}
+
+func TestGoDetectSkipsTestdata(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/y\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644)
+	os.MkdirAll(filepath.Join(dir, "testdata", "z"), 0o755)
+	os.WriteFile(filepath.Join(dir, "testdata", "z", "version.go"), []byte("package z\n\nconst Version = \"9.9.9\"\n"), 0o644)
+	d, _, ok := Detect(dir)
+	if !ok {
+		t.Fatal("not detected")
+	}
+	if len(d.VersionSources) != 0 {
+		t.Fatalf("sources = %+v", d.VersionSources)
 	}
 }
 
