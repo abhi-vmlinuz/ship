@@ -189,6 +189,21 @@ ship init
 ship init --lang rust
 ```
 
+### ship tui
+
+```
+ship tui
+```
+
+Interactive dashboard: every registered project, a detail pane, a live log,
+filter, and release/verify with a confirmation modal. Keys: `j`/`k` move,
+`/` filter, `r` release, `v` verify, `l` log, `?` help, `q` quit. Jobs run in
+the background; the dashboard refreshes every few seconds.
+
+```sh
+ship tui
+```
+
 ### ship completion
 
 ```

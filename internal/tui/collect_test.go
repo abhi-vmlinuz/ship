@@ -1,0 +1,100 @@
+package tui
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/pipeline"
+)
+
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+}
+
+func initRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-q")
+	runGit(t, dir, "config", "user.email", "t@example.com")
+	runGit(t, dir, "config", "user.name", "t")
+	runGit(t, dir, "remote", "add", "origin", "git@github.com:me/"+filepath.Base(dir)+".git")
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644)
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-q", "-m", "init")
+	return dir
+}
+
+func TestCollectProjects(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repo := initRepo(t)
+	runGit(t, repo, "tag", "v0.2.0")
+	runGit(t, repo, "tag", "v0.1.0")
+	os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("x"), 0o644)
+	if err := config.SaveProject(repo, config.Project{Name: "demo", Forge: "github"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveRegistry([]string{repo}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows := CollectProjects()
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	r := rows[0]
+	if r.Name != "demo" || r.Latest != "v0.2.0" || r.NextTag != "v0.2.1" || !r.Dirty {
+		t.Fatalf("row = %+v", r)
+	}
+}
+
+func TestCollectProjectsShowsJournal(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repo := initRepo(t)
+	config.SaveProject(repo, config.Project{Name: "demo"})
+	config.SaveRegistry([]string{repo})
+
+	jpath := pipeline.JournalPath("demo", "v0.1.0")
+	j := &pipeline.Journal{Tag: "v0.1.0", Steps: map[string]pipeline.StepState{
+		"preflight": {Status: pipeline.StatusDone},
+		"build":     {Status: pipeline.StatusFailed},
+	}}
+	if err := j.Save(jpath); err != nil {
+		t.Fatal(err)
+	}
+
+	rows := CollectProjects()
+	if len(rows) != 1 || !strings.Contains(rows[0].Journal, "build") {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestCollectDetail(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repo := initRepo(t)
+	os.WriteFile(filepath.Join(repo, "v.go"), []byte("const Version = \"1.2.3\"\n"), 0o644)
+	config.SaveProject(repo, config.Project{
+		Name:    "demo",
+		Build:   config.ProjectBuild{Adapter: "go", Targets: []string{"linux/amd64"}},
+		Version: config.ProjectVersion{Files: []config.VersionFile{{Path: "v.go", Pattern: `const Version = "{{version}}"`}}},
+	})
+
+	row := ProjectRow{Name: "demo", Path: repo, Latest: "v1.0.0", NextTag: "v1.0.1", Targets: []string{"linux/amd64"}}
+	detail := strings.Join(CollectDetail(row), "\n")
+	for _, want := range []string{"branch", "adapter  go", "v1.0.0", "v.go = 1.2.3"} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("missing %q in:\n%s", want, detail)
+		}
+	}
+}
