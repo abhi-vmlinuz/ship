@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="ship-logo-title">
+  <title id="ship-logo-title">ship logo</title>
+  <defs>
+    <linearGradient id="hex-bg" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0F2E7A"/>
+    </linearGradient>
+    <linearGradient id="hex-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#1E3A8A" stop-opacity="0.25"/>
+    </linearGradient>
+    <linearGradient id="accent-cube" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Pointy-top rounded hexagon badge (CNCF / cloud-native style) -->
+  <path
+    d="M 234 41
+       Q 256 28 278 41
+       L 431 129
+       Q 453 142 453 168
+       L 453 344
+       Q 453 370 431 383
+       L 278 471
+       Q 256 484 234 471
+       L 81 383
+       Q 59 370 59 344
+       L 59 168
+       Q 59 142 81 129 Z"
+    fill="url(#hex-bg)"
+    stroke="url(#hex-border)"
+    stroke-width="6"
+  />
+
+  <!-- Inner subtle highlight ring -->
+  <path
+    d="M 238 56
+       Q 256 46 274 56
+       L 418 139
+       Q 436 150 436 171
+       L 436 341
+       Q 436 362 418 373
+       L 274 456
+       Q 256 466 238 456
+       L 94 373
+       Q 76 362 76 341
+       L 76 171
+       Q 76 150 94 139 Z"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-opacity="0.08"
+    stroke-width="2"
+  />
+
+  <!-- Optically centered ship + artifact stack -->
+  <g transform="translate(0, -14)">
+    <!-- Featured artifact cube (signed / released artifact) -->
+    <rect x="256" y="156" width="54" height="44" rx="8" fill="url(#accent-cube)"/>
+
+    <!-- Stacked artifact containers -->
+    <rect x="192" y="210" width="54" height="44" rx="8" fill="#FFFFFF"/>
+    <rect x="256" y="210" width="54" height="44" rx="8" fill="#FFFFFF"/>
+
+    <!-- Ship bridge / wheelhouse -->
+    <path
+      d="M 136 254
+         V 190
+         Q 136 182 144 182
+         H 170
+         Q 176 182 178 188
+         L 186 218
+         V 254 Z"
+      fill="#FFFFFF"
+    />
+    <rect x="147" y="198" width="24" height="10" rx="3" fill="#1D4ED8"/>
+
+    <!-- Cargo hull with forward-angled bow -->
+    <path
+      d="M 114 268
+         H 332
+         L 346 256
+         H 396
+         Q 404 256 400 264
+         L 360 330
+         Q 354 338 344 338
+         H 150
+         Q 140 338 136 329
+         L 110 278
+         Q 106 268 114 268 Z"
+      fill="#FFFFFF"
+    />
+
+    <!-- Subtle hull waterline stripe -->
+    <path
+      d="M 122 292 H 384"
+      stroke="#1D4ED8"
+      stroke-opacity="0.16"
+      stroke-width="6"
+      stroke-linecap="round"
+    />
+
+    <!-- Primary geometric wave -->
+    <path
+      d="M 108 362
+         Q 152 342 196 362
+         T 284 362
+         T 372 362
+         Q 390 353 404 359"
+      fill="none"
+      stroke="#67E8F9"
+      stroke-width="18"
+      stroke-linecap="round"
+    />
+
+    <!-- Secondary wake -->
+    <path
+      d="M 148 396
+         Q 188 380 228 396
+         T 308 396
+         Q 336 386 362 396"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-opacity="0.45"
+      stroke-width="12"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="ship-mono-title">
+  <title id="ship-mono-title">ship monochrome mark</title>
+  <g transform="translate(0, -14)" fill="currentColor">
+    <!-- Artifact containers -->
+    <rect x="256" y="156" width="54" height="44" rx="8"/>
+    <rect x="192" y="210" width="54" height="44" rx="8"/>
+    <rect x="256" y="210" width="54" height="44" rx="8"/>
+
+    <!-- Bridge / wheelhouse -->
+    <path d="M 136 254 V 190 Q 136 182 144 182 H 170 Q 176 182 178 188 L 186 218 V 254 Z"/>
+
+    <!-- Hull -->
+    <path
+      d="M 114 268
+         H 332
+         L 346 256
+         H 396
+         Q 404 256 400 264
+         L 360 330
+         Q 354 338 344 338
+         H 150
+         Q 140 338 136 329
+         L 110 278
+         Q 106 268 114 268 Z"
+    />
+
+    <!-- Waves -->
+    <path
+      d="M 108 362 Q 152 342 196 362 T 284 362 T 372 362 Q 390 353 404 359"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="18"
+      stroke-linecap="round"
+    />
+    <path
+      d="M 148 396 Q 188 380 228 396 T 308 396 Q 336 386 362 396"
+      fill="none"
+      stroke="currentColor"
+      stroke-opacity="0.5"
+      stroke-width="12"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

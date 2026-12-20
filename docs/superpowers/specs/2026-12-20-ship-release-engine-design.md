@@ -50,7 +50,7 @@ They meet at exactly one contract: the release asset layout (Section 9). ship pu
 - Void Linux (runit), fish shell, `gh` authenticated as `abhi-vmlinuz`.
 - Go and Rust toolchains are available locally; builds happen on this machine.
 - Single maintainer; repos are small.
-- Existing repos already encode build/install knowledge in Makefiles and `install.sh`. ship reuses it instead of duplicating it.
+- Existing repos already encode build/install knowledge in Makefiles and `install.sh`. ship reads it for detection and payload hints but never executes it; `[build].command` is the escape hatch when a repo's own build must be used.
 - No CI budget: the local machine is the build farm.
 
 ## 6. Approaches considered
@@ -113,6 +113,8 @@ type Adapter interface {
 }
 ```
 
+Adapters own the build: they cross-compile directly (`go build` with `GOOS/GOARCH`, `cargo build --target`). A repo's `Makefile` is not invoked; `[build].command` in `ship.toml` overrides the adapter when a project needs its own recipe. `install.sh` is payload, never executed by ship.
+
 `Detection` carries what was found plus warnings (e.g. "Makefile install target exists", "no tags yet", "Rust target aarch64 not installed"). `VersionSource` is one of: regex file, build-time injection (`-ldflags`), or command (`git describe`). Target mapping stays inside each adapter: canonical `linux/amd64` maps to Go's `GOOS/GOARCH` and Rust's `x86_64-unknown-linux-gnu`.
 
 ### 8.3 Provider interface
@@ -140,7 +142,7 @@ This is the contract the per-app updaters rely on.
 
 - Tag: `vX.Y.Z` (semver, signed).
 - Assets per release:
-  - `<name>_<version>_<os>_<arch>.tar.gz` - version without the leading `v`. Contains the binary, the payload files (man pages, completions, `install.sh` if configured) at their repo-relative paths.
+  - `<name>_<version>_<os>_<arch>.tar.gz` - version without the leading `v`, one archive per target. The root directory is the archive name minus `.tar.gz`. Inside it: the primary binary as `<name>`, any extra binaries listed in `[build].bins` under their own names, and payload files (man pages, completions, `install.sh` if configured) at their repo-relative paths. Binaries and payload must not collide; detection reports a collision as an error. A repo that needs separate assets per binary registers each as its own ship project.
   - `checksums.txt` - sha256 of every asset, sorted.
   - `checksums.txt.minisig` - minisign signature over `checksums.txt`.
   - `release.json` (optional) - `{name, version, commit, targets, built_at}` for updaters that want metadata without parsing the tag.
@@ -233,13 +235,14 @@ ship tui                                  TUI mode (later)
 - `--dry-run` prints the exact commands without running them.
 - Exit codes: 0 success, 1 failure, 2 usage error.
 - Destructive actions (publish, push) confirm interactively unless `--yes`.
+- `ship release` publishes immediately after confirmation; `--draft` creates a draft instead.
 
 ## 13. Release pipeline
 
 Steps, each journaled:
 
 1. **Preflight** - clean tree, on default branch, tag unused, auth ok, toolchain ok, targets available, signing key unlocks.
-2. **Bump** - patch version files (regex per file), commit `chore(release): vX.Y.Z` (skipped with `--no-commit`).
+2. **Bump** - patch version files (regex per file), commit `chore(release): vX.Y.Z`. Committing is the default: the tag then points at a clean, versioned commit and `--resume` always restarts from a clean tree. With `--no-commit` the preflight clean-tree rule is relaxed only for steps the journal already marks done.
 3. **Build** - per target, parallel up to `--concurrency`, version injected as the tag. A failed build aborts before anything is pushed.
 4. **Package** - tarball per target with binary + payload.
 5. **Checksum + sign** - `checksums.txt`, then `minisign -S`.
@@ -255,7 +258,9 @@ Ordering rule: build and sign happen before the tag is pushed, so a failed build
 - `checksums.txt` is signed, covering every asset.
 - The matching public key is embedded in each app's updater at build time.
 - `ship verify` checks a published release against the configured public key.
-- Passphrase comes from the terminal prompt or an agent; ship does not store it.
+- Release tags are SSH-signed with the existing ed25519 key already on GitHub (`gpg.format=ssh`). If signing is not configured, preflight warns and creates an annotated tag, and `doctor` flags it.
+- Passphrase comes from the terminal prompt, or from `MINISIGN_PASS`/an agent for unattended runs (OQ3). ship never stores it.
+- The per-app updater spec lives alongside this document in `docs/` for now.
 
 ## 15. Providers
 
@@ -280,11 +285,11 @@ Ordering rule: build and sign happen before the tag is pushed, so a failed build
 
 ## 18. Open questions
 
-- OQ1: Default target matrix - `linux/amd64` only, or `amd64` + `arm64` from day one? Affects whether Rust needs cross targets installed.
-- OQ2: Should `ship release` publish immediately or create a draft by default?
-- OQ3: Should the version bump commit be automatic, or should ship only tag what exists (`--no-commit` as default)?
-- OQ4: Does `acer-kbd` get released through ship at all? It is a system-level tool with udev rules, DKMS and an `install.sh` manifest. If yes, the payload and post-install story differs from every other tool.
-- OQ5: Where should the per-app updater spec live - separate repo, or a section of this repo's docs?
+- OQ1: Target matrix - `linux/amd64` only, or `amd64` + `arm64` from day one? Affects whether Rust needs cross targets installed.
+- OQ2: Does `acer-kbd` get released through ship at all? It is a system-level tool with udev rules, DKMS and an `install.sh` manifest. If yes, its payload differs from every other tool's; if not, it stays a local-only project.
+- OQ3: Must releases be able to run unattended (hook, cron), i.e. non-interactive signing via env or agent? Or is a terminal prompt always acceptable?
+
+Settled during the builder check: archive layout, adapters own the build (`install.sh` is payload only), bump commits by default, immediate publish with `--draft` opt-in, SSH-signed tags, updater spec stays in `docs/`.
 
 ## 19. What's left to the builder
 
