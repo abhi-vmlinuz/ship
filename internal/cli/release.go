@@ -14,6 +14,7 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/detect"
+	"github.com/abhi-vmlinuz/ship/internal/notes"
 	"github.com/abhi-vmlinuz/ship/internal/pipeline"
 	"github.com/abhi-vmlinuz/ship/internal/provider"
 )
@@ -27,7 +28,7 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	draft := fsx.Bool("draft", false, "create a draft release")
 	dryRun := fsx.Bool("dry-run", false, "print commands only")
 	_ = fsx.Bool("yes", false, "no prompts")
-	_ = fsx.String("notes-file", "", "release notes file")
+	notesFile := fsx.String("notes-file", "", "release notes file")
 	resume := fsx.Bool("resume", false, "resume from the journal")
 	publishOnly := fsx.Bool("publish-only", false, "only upload the release")
 	noCommit := fsx.Bool("no-commit", false, "do not commit the version bump")
@@ -85,6 +86,7 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 		targets = append(targets, tg)
 	}
 
+	rcNotes := ""
 	var prov provider.Provider
 	if p.Forge != "" {
 		prov, err = provider.New(p.Forge)
@@ -102,9 +104,26 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	}
 	journal.Tag = tag
 
+	if !*dryRun {
+		latest := ""
+		if repo, err := detect.Repo(dir); err == nil && len(repo.Tags) > 0 {
+			latest = latestTag(repo.Tags)
+		}
+		if *notesFile != "" {
+			b, err := os.ReadFile(*notesFile)
+			if err != nil {
+				fmt.Fprintf(stderr, "ship: %v\n", err)
+				return 1
+			}
+			rcNotes = string(b)
+		} else if n, err := notes.Generate(dir, latest, "HEAD"); err == nil {
+			rcNotes = n
+		}
+	}
+
 	rc := &pipeline.Context{
 		Project: p, Global: g, Tag: tag, Version: version, Targets: targets,
-		Provider: prov, DryRun: *dryRun, Draft: *draft, NoCommit: *noCommit,
+		Provider: prov, DryRun: *dryRun, Draft: *draft, NoCommit: *noCommit, Notes: rcNotes,
 		WorkDir: filepath.Dir(jpath), Journal: journal, Log: stderr,
 	}
 	steps := pipeline.DefaultSteps()
