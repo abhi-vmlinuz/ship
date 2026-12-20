@@ -22,10 +22,15 @@ func Archive(dest, root string, entries []Entry) error {
 	sorted := append([]Entry(nil), entries...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
 
+	seen := map[string]bool{}
 	for _, e := range sorted {
 		if err := validName(e.Name); err != nil {
 			return err
 		}
+		if seen[e.Name] {
+			return fmt.Errorf("duplicate archive entry name %q", e.Name)
+		}
+		seen[e.Name] = true
 	}
 
 	f, err := os.Create(dest)

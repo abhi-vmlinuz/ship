@@ -60,7 +60,7 @@ func (githubProvider) CreateRelease(ctx context.Context, r Release) error {
 }
 
 func (githubProvider) UploadAsset(ctx context.Context, owner, repo, tag, path string) error {
-	if _, err := gh(ctx, "", "release", "upload", tag, path, "--repo", repoArg(owner, repo)); err != nil {
+	if _, err := gh(ctx, "", "release", "upload", tag, path, "--repo", repoArg(owner, repo), "--clobber"); err != nil {
 		return fmt.Errorf("gh release upload: %w", err)
 	}
 	return nil

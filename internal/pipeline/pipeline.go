@@ -58,6 +58,9 @@ type Runner struct {
 }
 
 func (r *Runner) Run(ctx context.Context, rc *Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	j := r.Journal
 	if j == nil {
 		j = rc.Journal
@@ -70,9 +73,15 @@ func (r *Runner) Run(ctx context.Context, rc *Context) error {
 		if r.Resume && j.Steps[s.Name].Status == StatusDone {
 			continue
 		}
+		save := func() error {
+			if rc.DryRun {
+				return nil
+			}
+			return j.Save(j.path)
+		}
 		st := StepState{Status: StatusRunning, StartedAt: time.Now().Format(time.RFC3339)}
 		j.Steps[s.Name] = st
-		if err := j.Save(j.path); err != nil {
+		if err := save(); err != nil {
 			return err
 		}
 		err := s.Run(ctx, rc)
@@ -81,12 +90,12 @@ func (r *Runner) Run(ctx context.Context, rc *Context) error {
 			st.Status = StatusFailed
 			st.Error = err.Error()
 			j.Steps[s.Name] = st
-			_ = j.Save(j.path)
+			_ = save()
 			return fmt.Errorf("%s: %w", s.Name, err)
 		}
 		st.Status = StatusDone
 		j.Steps[s.Name] = st
-		if err := j.Save(j.path); err != nil {
+		if err := save(); err != nil {
 			return err
 		}
 	}

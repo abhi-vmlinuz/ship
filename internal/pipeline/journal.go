@@ -25,8 +25,9 @@ type StepState struct {
 }
 
 type Journal struct {
-	Tag   string               `json:"tag"`
-	Steps map[string]StepState `json:"steps"`
+	Tag    string               `json:"tag"`
+	Steps  map[string]StepState `json:"steps"`
+	Assets []string             `json:"assets,omitempty"`
 
 	path string
 }

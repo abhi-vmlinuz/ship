@@ -115,6 +115,9 @@ func BumpStep() Step {
 func BuildStep() Step {
 	return Step{Name: "build", Run: func(ctx context.Context, rc *Context) error {
 		ad, ok := adapter.Get(rc.Project.Build.Adapter)
+		if rc.Project.Build.Command != "" {
+			ad, ok = adapter.Get("generic")
+		}
 		if !ok {
 			return fmt.Errorf("unknown adapter %q", rc.Project.Build.Adapter)
 		}
@@ -178,6 +181,10 @@ func PackageStep() Step {
 		for _, t := range rc.Targets {
 			arts := rc.Artifacts[t.String()]
 			if len(arts) == 0 {
+				if rc.DryRun {
+					logf(rc, "would archive %s_%s_%s_%s.tar.gz\n", rc.Project.Name, rc.Version, t.OS, t.Arch)
+					continue
+				}
 				return fmt.Errorf("no artifacts for target %s", t)
 			}
 			perBin := rc.Project.Build.Asset == "per-bin"
@@ -212,6 +219,9 @@ func PackageStep() Step {
 			}
 		}
 		sort.Strings(rc.Assets)
+		if rc.Journal != nil {
+			rc.Journal.Assets = rc.Assets
+		}
 		return nil
 	}}
 }
@@ -221,6 +231,9 @@ func SignStep() Step {
 		if rc.DryRun {
 			logf(rc, "would sign checksums.txt\n")
 			return nil
+		}
+		if len(rc.Assets) == 0 {
+			return fmt.Errorf("sign: no assets to checksum (package first, or resume from the journal)")
 		}
 		sums, err := artifact.Checksums(rc.Assets)
 		if err != nil {
@@ -239,6 +252,9 @@ func SignStep() Step {
 			return err
 		}
 		rc.Assets = append(rc.Assets, path, path+".minisig")
+		if rc.Journal != nil {
+			rc.Journal.Assets = rc.Assets
+		}
 		return nil
 	}}
 }
@@ -272,28 +288,6 @@ func TagStep() Step {
 	}}
 }
 
-// restoreAssets reloads packaged assets from the work dir after a resume.
-func restoreAssets(rc *Context) error {
-	if len(rc.Assets) > 0 {
-		return nil
-	}
-	entries, err := os.ReadDir(rc.WorkDir)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if strings.HasSuffix(name, ".tar.gz") || name == "checksums.txt" || name == "checksums.txt.minisig" {
-			rc.Assets = append(rc.Assets, filepath.Join(rc.WorkDir, name))
-		}
-	}
-	sort.Strings(rc.Assets)
-	return nil
-}
-
 func PublishStep() Step {
 	return Step{Name: "publish", Run: func(ctx context.Context, rc *Context) error {
 		if rc.Provider == nil {
@@ -303,14 +297,18 @@ func PublishStep() Step {
 			logf(rc, "would publish %s with %d assets\n", rc.Tag, len(rc.Assets))
 			return nil
 		}
-		if err := restoreAssets(rc); err != nil {
-			return err
+		if len(rc.Assets) == 0 {
+			return fmt.Errorf("publish: no assets (run package and sign first)")
 		}
 		r := provider.Release{
 			Owner: rc.Project.Owner, Repo: rc.Project.Repo,
 			Tag: rc.Tag, Title: rc.Tag, Notes: rc.Notes, Draft: rc.Draft,
 		}
-		if !rc.PublishOnly {
+		exists, err := rc.Provider.ReleaseExists(ctx, r.Owner, r.Repo, r.Tag)
+		if err != nil {
+			return err
+		}
+		if !exists {
 			if err := rc.Provider.CreateRelease(ctx, r); err != nil {
 				return err
 			}
