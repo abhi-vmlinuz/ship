@@ -32,7 +32,13 @@ func TestDashboardLayout(t *testing.T) {
 	m.Detail = []string{"path /p/alpha", "branch main"}
 	m.Log = []string{"[1/7] preflight ok"}
 	out := m.View()
-	checkLines(t, out, 80, 24)
+	lines := checkLines(t, out, 80, 24)
+	// Body lines are laid out to exactly the terminal width, styled or not.
+	for _, l := range lines[1 : len(lines)-1] {
+		if got := len([]rune(l)); got != 80 {
+			t.Fatalf("body line %d wide: %q", got, l)
+		}
+	}
 	for _, want := range []string{"ship 0.1.1", "projects", "alpha", "beta", "path /p/alpha", "[1/7] preflight ok", "q quit"} {
 		if !strings.Contains(plain(out), want) {
 			t.Fatalf("missing %q in:\n%s", want, plain(out))

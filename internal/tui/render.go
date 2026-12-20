@@ -211,9 +211,11 @@ func (m Model) viewDashboard(w, h int) string {
 
 	lines := []string{m.header(w)}
 	for i := 0; i < bodyH; i++ {
+		// Box lines are already exact width; re-padding would truncate
+		// styled lines by rune count, ANSI included.
 		l := padRight("", leftW)
 		if i < len(left) {
-			l = padRight(left[i], leftW)
+			l = left[i]
 		}
 		if i < len(right) {
 			l += right[i]
