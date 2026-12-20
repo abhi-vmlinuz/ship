@@ -15,10 +15,6 @@ bins = ['ship=github.com/abhi-vmlinuz/ship']
 ldflags = ''
 
 [[version.files]]
-path = 'internal/adapter/testdata/goproj/version.go'
-pattern = "\nconst Version = \"{{version}}\""
-
-[[version.files]]
 path = 'internal/cli/cli.go'
 pattern = 'var Version = "{{version}}"'
 
@@ -27,4 +23,4 @@ files = ['man/', 'completions/']
 install = ''
 
 [sign]
-key = ''
+key = '/home/elish4h/.config/ship/minisign.key'
