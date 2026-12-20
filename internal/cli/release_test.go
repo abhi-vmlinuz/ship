@@ -59,6 +59,8 @@ func TestPreflightRefusesDetachedHead(t *testing.T) {
 
 type existingRelease struct{ provider.Provider }
 
+func (existingRelease) AuthStatus(context.Context) error { return nil }
+
 func (existingRelease) ReleaseExists(context.Context, string, string, string) (bool, error) {
 	return true, nil
 }

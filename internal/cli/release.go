@@ -29,7 +29,7 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	targetsFlag := fsx.String("targets", "", "comma-separated os/arch targets")
 	draft := fsx.Bool("draft", false, "create a draft release")
 	dryRun := fsx.Bool("dry-run", false, "print commands only")
-	_ = fsx.Bool("yes", false, "no prompts")
+	yes := fsx.Bool("yes", false, "no prompts")
 	notesFile := fsx.String("notes-file", "", "release notes file")
 	resume := fsx.Bool("resume", false, "resume from the journal")
 	publishOnly := fsx.Bool("publish-only", false, "only upload the release")
@@ -71,21 +71,11 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	}
 	version := strings.TrimPrefix(tag, "v")
 
-	targetNames := p.Build.Targets
-	if len(targetNames) == 0 {
-		targetNames = g.Build.Targets
-	}
-	if *targetsFlag != "" {
-		targetNames = strings.Split(*targetsFlag, ",")
-	}
-	var targets []adapter.Target
-	for _, s := range targetNames {
-		tg, err := adapter.ParseTarget(strings.TrimSpace(s))
-		if err != nil {
-			fmt.Fprintf(stderr, "ship: %v\n", err)
-			return 1
-		}
-		targets = append(targets, tg)
+	ad, _ := adapter.Get(p.Build.Adapter)
+	targets, err := resolveTargets(p.Build.Targets, g.Build.Targets, *targetsFlag, ad)
+	if err != nil {
+		fmt.Fprintf(stderr, "ship: %v\n", err)
+		return 1
 	}
 
 	rcNotes := ""
@@ -131,6 +121,12 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	steps := pipeline.DefaultSteps()
 	if *publishOnly {
 		steps = pipeline.SelectSteps(steps, []string{"publish"})
+	}
+	if !*dryRun && !*yes && stdinIsTerminal() {
+		if !confirm(os.Stdin, stderr, fmt.Sprintf("release %s %s? [y/N] ", p.Name, tag)) {
+			fmt.Fprintln(stderr, "aborted")
+			return 1
+		}
 	}
 	runner := &pipeline.Runner{Steps: steps, Journal: journal, Resume: *resume}
 	if err := runner.Run(nil, rc); err != nil {
@@ -179,4 +175,52 @@ func nextTag(latest, bump string) (string, error) {
 	return fmt.Sprintf("v%d.%d.%d", nums[0], nums[1], nums[2]), nil
 }
 
-var _ = os.Getenv
+func confirm(r io.Reader, w io.Writer, prompt string) bool {
+	fmt.Fprint(w, prompt)
+	var line string
+	if _, err := fmt.Fscanln(r, &line); err != nil {
+		return false
+	}
+	switch strings.ToLower(line) {
+	case "y", "yes":
+		return true
+	}
+	return false
+}
+
+func stdinIsTerminal() bool {
+	info, err := os.Stdin.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// resolveTargets picks flag > project > global > adapter defaults.
+func resolveTargets(projectTargets, globalTargets []string, flagTargets string, ad adapter.Adapter) ([]adapter.Target, error) {
+	names := projectTargets
+	if len(names) == 0 {
+		names = globalTargets
+	}
+	if flagTargets != "" {
+		names = strings.Split(flagTargets, ",")
+	}
+	if len(names) == 0 && ad != nil {
+		for _, t := range ad.DefaultTargets() {
+			names = append(names, t.String())
+		}
+	}
+	seen := map[string]bool{}
+	var out []adapter.Target
+	for _, s := range names {
+		tg, err := adapter.ParseTarget(strings.TrimSpace(s))
+		if err != nil {
+			return nil, err
+		}
+		if !seen[tg.String()] {
+			seen[tg.String()] = true
+			out = append(out, tg)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no targets configured")
+	}
+	return out, nil
+}

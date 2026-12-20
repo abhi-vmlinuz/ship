@@ -6,9 +6,11 @@ import (
 	"io"
 	"io/fs"
 	"path/filepath"
+	"strings"
 )
 
 func runScan(args []string, stdout, stderr io.Writer) int {
+	args = flagsFirst(args)
 	fsx := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	add := fsx.Bool("add", false, "register every discovered repo")
@@ -40,7 +42,24 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "ship: %s: %v\n", repo, err)
 			continue
 		}
+		if err := registerPath(abs); err != nil {
+			fmt.Fprintf(stderr, "ship: %s: %v\n", repo, err)
+			continue
+		}
 		fmt.Fprintf(stdout, "added %s\n", repo)
 	}
 	return 0
+}
+
+// flagsFirst moves flags before positionals so `scan <dir> --add` works.
+func flagsFirst(args []string) []string {
+	var flags, rest []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	return append(flags, rest...)
 }

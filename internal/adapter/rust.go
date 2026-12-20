@@ -79,6 +79,26 @@ func rustTriple(t Target) string {
 	return ""
 }
 
+func (rustAdapter) ValidateTarget(t Target) error {
+	triple := rustTriple(t)
+	if triple == "" {
+		return fmt.Errorf("rust adapter cannot build %s", t)
+	}
+	if hostTarget() == t {
+		return nil
+	}
+	out, err := exec.Command("rustup", "target", "list", "--installed").Output()
+	if err != nil {
+		return fmt.Errorf("rust target %s not verified: %v", triple, err)
+	}
+	for _, l := range strings.Fields(string(out)) {
+		if l == triple {
+			return nil
+		}
+	}
+	return fmt.Errorf("rust target %s not installed (rustup target add %s)", triple, triple)
+}
+
 func (rustAdapter) Build(ctx context.Context, req BuildRequest) ([]Artifact, error) {
 	triple := rustTriple(req.Target)
 	if triple == "" {

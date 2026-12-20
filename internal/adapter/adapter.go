@@ -62,6 +62,12 @@ type BuildRequest struct {
 	OutDir  string
 }
 
+// TargetValidator is implemented by adapters that can check a target
+// against what this machine can actually build.
+type TargetValidator interface {
+	ValidateTarget(Target) error
+}
+
 type Adapter interface {
 	Name() string
 	Detect(dir string) (*Detection, bool)

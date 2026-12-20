@@ -61,12 +61,24 @@ func PreflightStep() Step {
 			return fmt.Errorf("tag %s already exists", rc.Tag)
 		}
 		if rc.Provider != nil {
+			if err := rc.Provider.AuthStatus(ctx); err != nil {
+				return err
+			}
 			exists, err := rc.Provider.ReleaseExists(ctx, rc.Project.Owner, rc.Project.Repo, rc.Tag)
 			if err != nil {
 				return err
 			}
 			if exists {
 				return fmt.Errorf("release %s already exists", rc.Tag)
+			}
+		}
+		if ad, ok := adapter.Get(rc.Project.Build.Adapter); ok {
+			if v, ok := ad.(adapter.TargetValidator); ok {
+				for _, tg := range rc.Targets {
+					if err := v.ValidateTarget(tg); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		key := rc.Project.Sign.Key

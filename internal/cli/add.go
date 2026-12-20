@@ -38,13 +38,7 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ship: %v\n", err)
 		return 1
 	}
-	reg, err := config.LoadRegistry()
-	if err != nil {
-		fmt.Fprintf(stderr, "ship: %v\n", err)
-		return 1
-	}
-	reg = append(reg, abs)
-	if err := config.SaveRegistry(reg); err != nil {
+	if err := registerPath(abs); err != nil {
 		fmt.Fprintf(stderr, "ship: %v\n", err)
 		return 1
 	}
@@ -58,6 +52,20 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "[check] %s\n", c)
 	}
 	return 0
+}
+
+// registerPath adds a repo to the registry once.
+func registerPath(abs string) error {
+	reg, err := config.LoadRegistry()
+	if err != nil {
+		return err
+	}
+	for _, p := range reg {
+		if p == abs {
+			return nil
+		}
+	}
+	return config.SaveRegistry(append(reg, abs))
 }
 
 // addProject detects a repo and writes ship.toml when absent.

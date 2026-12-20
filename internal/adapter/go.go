@@ -86,6 +86,13 @@ func (goAdapter) Detect(dir string) (*Detection, bool) {
 	return d, true
 }
 
+func (goAdapter) ValidateTarget(t Target) error {
+	if t.OS != "linux" || (t.Arch != "amd64" && t.Arch != "arm64") {
+		return fmt.Errorf("go adapter cannot build %s (linux/amd64 or linux/arm64)", t)
+	}
+	return nil
+}
+
 func (goAdapter) Build(ctx context.Context, req BuildRequest) ([]Artifact, error) {
 	if len(req.Project.Build.Bins) == 0 {
 		return nil, fmt.Errorf("go adapter: no binaries configured (set [build].bins)")
