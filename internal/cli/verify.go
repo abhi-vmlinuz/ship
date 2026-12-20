@@ -18,6 +18,7 @@ import (
 )
 
 func runVerify(args []string, stdout, stderr io.Writer) int {
+	args = flagsFirst(args, "--tag")
 	fsx := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	tagFlag := fsx.String("tag", "", "tag to verify")

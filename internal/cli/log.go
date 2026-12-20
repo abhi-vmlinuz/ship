@@ -12,6 +12,7 @@ import (
 )
 
 func runLog(args []string, stdout, stderr io.Writer) int {
+	args = flagsFirst(args, "--n")
 	fsx := flag.NewFlagSet("log", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	n := fsx.Int("n", 10, "number of entries")

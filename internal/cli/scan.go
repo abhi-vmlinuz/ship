@@ -51,14 +51,24 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// flagsFirst moves flags before positionals so `scan <dir> --add` works.
-func flagsFirst(args []string) []string {
+// flagsFirst moves flags (and the values of valueFlags) before positionals,
+// so `ship release ./repo --dry-run` parses like `ship release --dry-run ./repo`.
+func flagsFirst(args []string, valueFlags ...string) []string {
+	takesValue := map[string]bool{}
+	for _, f := range valueFlags {
+		takesValue[f] = true
+	}
 	var flags, rest []string
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			flags = append(flags, a)
-		} else {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") || a == "-" {
 			rest = append(rest, a)
+			continue
+		}
+		flags = append(flags, a)
+		if takesValue[a] && i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
 		}
 	}
 	return append(flags, rest...)

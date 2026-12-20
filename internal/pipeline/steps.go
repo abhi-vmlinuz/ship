@@ -114,6 +114,9 @@ func BumpStep() Step {
 		if rc.NoCommit {
 			return nil
 		}
+		if out, err := git(rc.Project.Path, "status", "--porcelain"); err == nil && strings.TrimSpace(out) == "" {
+			return nil
+		}
 		if out, err := gitRun(rc.Project.Path, "add", "-A"); err != nil {
 			return fmt.Errorf("git add: %v: %s", err, out)
 		}

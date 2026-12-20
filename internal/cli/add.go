@@ -15,6 +15,7 @@ import (
 )
 
 func runAdd(args []string, stdout, stderr io.Writer) int {
+	args = flagsFirst(args, "--name", "--forge")
 	fsx := flag.NewFlagSet("add", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	name := fsx.String("name", "", "project name override")

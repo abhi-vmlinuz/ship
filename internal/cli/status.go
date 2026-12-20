@@ -38,6 +38,7 @@ type statusOut struct {
 }
 
 func runStatus(args []string, stdout, stderr io.Writer) int {
+	args = flagsFirst(args)
 	fsx := flag.NewFlagSet("status", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	asJSON := fsx.Bool("json", false, "json output")

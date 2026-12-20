@@ -21,6 +21,7 @@ type versionOut struct {
 }
 
 func runVersion(args []string, stdout, stderr io.Writer) int {
+	args = flagsFirst(args)
 	fsx := flag.NewFlagSet("version", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	asJSON := fsx.Bool("json", false, "json output")

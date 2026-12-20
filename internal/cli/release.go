@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 )
 
 func runRelease(args []string, stdout, stderr io.Writer) int {
+	args = flagsFirst(args, "--tag", "--bump", "--targets", "--notes-file")
 	fsx := flag.NewFlagSet("release", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	bump := fsx.String("bump", "patch", "patch|minor|major")
@@ -58,6 +60,14 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	}
 
 	tag := *tagFlag
+	if *publishOnly && tag == "" {
+		t, err := latestJournalTag(p.Name)
+		if err != nil {
+			fmt.Fprintf(stderr, "ship: %v\n", err)
+			return 1
+		}
+		tag = t
+	}
 	if tag == "" {
 		latest := "-"
 		if repo, err := detect.Repo(dir); err == nil {
@@ -116,7 +126,10 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	rc := &pipeline.Context{
 		Project: p, Global: g, Tag: tag, Version: version, Targets: targets,
 		Provider: prov, DryRun: *dryRun, Draft: *draft, NoCommit: *noCommit, Notes: rcNotes, PublishOnly: *publishOnly,
-		WorkDir: filepath.Dir(jpath), Journal: journal, Log: stderr,
+		WorkDir: filepath.Join(config.StateDir(), p.Name, tag), Journal: journal, Log: stderr,
+	}
+	if *resume || *publishOnly {
+		rc.Assets = append(rc.Assets, journal.Assets...)
 	}
 	steps := pipeline.DefaultSteps()
 	if *publishOnly {
@@ -141,6 +154,20 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "released %s %s\n", p.Name, tag)
 	return 0
+}
+
+// latestJournalTag finds the most recent release journal for a project.
+func latestJournalTag(project string) (string, error) {
+	matches, _ := filepath.Glob(filepath.Join(config.StateDir(), project, "v*.json"))
+	if len(matches) == 0 {
+		return "", fmt.Errorf("no release journal for %s; pass --tag", project)
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		fi, _ := os.Stat(matches[i])
+		fj, _ := os.Stat(matches[j])
+		return fi.ModTime().After(fj.ModTime())
+	})
+	return strings.TrimSuffix(filepath.Base(matches[0]), ".json"), nil
 }
 
 // nextTag returns the tag after applying bump to the latest tag.
@@ -190,7 +217,14 @@ func confirm(r io.Reader, w io.Writer, prompt string) bool {
 
 func stdinIsTerminal() bool {
 	info, err := os.Stdin.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	nullInfo, err := os.Stat(os.DevNull)
+	if err != nil {
+		return true
+	}
+	return !os.SameFile(info, nullInfo)
 }
 
 // resolveTargets picks flag > project > global > adapter defaults.
