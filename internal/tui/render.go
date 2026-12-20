@@ -5,21 +5,26 @@ import (
 	"strings"
 )
 
+// sgrBase is the app palette (256-color): soft text on a dark background.
+// Painting it ourselves keeps the UI identical on light and dark terminals.
+const sgrBase = "\x1b[38;5;252;48;5;234m"
+
+type style string
+
 const (
-	ansiReset   = "\x1b[0m"
-	ansiBold    = "\x1b[1m"
-	ansiDim     = "\x1b[2m"
-	ansiReverse = "\x1b[7m"
-	ansiRed     = "\x1b[31m"
-	ansiGreen   = "\x1b[32m"
-	ansiYellow  = "\x1b[33m"
+	styleBold   style = "\x1b[1m"
+	styleDim    style = "\x1b[2m"
+	styleHeader style = "\x1b[38;5;255;48;5;25m"
+	styleSelect style = "\x1b[38;5;255;48;5;24m"
 )
 
-func (m Model) paint(code, s string) string {
-	if m.NoColor || code == "" {
+// paint applies a style and restores the base palette afterwards, so nothing
+// depends on the terminal's own colors.
+func (m Model) paint(st style, s string) string {
+	if m.NoColor {
 		return s
 	}
-	return code + s + ansiReset
+	return string(st) + s + "\x1b[0m" + sgrBase
 }
 
 func runeLen(s string) int { return len([]rune(s)) }
@@ -109,7 +114,7 @@ func (m Model) header(w int) string {
 		parts = append(parts, "job: idle")
 	}
 	text := " " + strings.Join(parts, "  |  ")
-	return m.paint(ansiReverse+ansiBold, padRight(text, w))
+	return m.paint(styleHeader, padRight(text, w))
 }
 
 func (m Model) footer(w int) string {
@@ -129,7 +134,7 @@ func (m Model) footer(w int) string {
 	if m.Status != "" {
 		hint = m.Status + "  |  " + hint
 	}
-	return m.paint(ansiDim, truncate(hint, w))
+	return m.paint(styleDim, truncate(hint, w))
 }
 
 func (m Model) projectLines(width int) []string {
@@ -148,14 +153,10 @@ func (m Model) projectLines(width int) []string {
 			nameW = 4
 		}
 		text := prefix + padRight(truncate(p.Name, nameW), nameW) + " " + padRight(p.Latest, 6) + " " + mark
-		line := padRight(truncate(text, width), width)
-		if i == m.Selected {
-			line = m.paint(ansiReverse, line)
-		}
-		out = append(out, line)
+		out = append(out, padRight(truncate(text, width), width))
 	}
 	if len(out) == 0 {
-		out = append(out, m.paint(ansiDim, "(no projects)"))
+		out = append(out, "(no projects)")
 	}
 	return out
 }
@@ -192,10 +193,13 @@ func (m Model) viewDashboard(w, h int) string {
 	}
 	rightW := w - leftW
 	left := box("projects", m.projectLines(leftW-4), leftW, bodyH)
+	if row := 1 + m.Selected; row < len(left)-1 {
+		left[row] = m.paint(styleSelect, left[row])
+	}
 
 	var right []string
 	if m.Confirm != nil {
-		lines := append([]string{m.paint(ansiBold, m.Confirm.Title), ""}, m.Confirm.Lines...)
+		lines := append([]string{m.Confirm.Title, ""}, m.Confirm.Lines...)
 		lines = append(lines, "", "y confirm   n cancel")
 		right = box("confirm", lines, rightW, bodyH)
 	} else {
@@ -235,7 +239,7 @@ func (m Model) viewHelp(w, h int) string {
 		{"esc", "close modal or screen"},
 		{"q / Ctrl-C", "quit"},
 	}
-	lines := []string{m.paint(ansiReverse+ansiBold, padRight(" ship "+m.Version+"  keys", w)), ""}
+	lines := []string{m.paint(styleHeader, padRight(" ship "+m.Version+"  keys", w)), ""}
 	for _, r := range rows {
 		lines = append(lines, fmt.Sprintf("  %s%s", padRight(r[0], 16), r[1]))
 	}
@@ -248,7 +252,7 @@ func (m Model) viewHelp(w, h int) string {
 
 func (m Model) viewLog(w, h int) string {
 	header := fmt.Sprintf(" log  %d lines  at %d", len(m.Log), m.LogScroll)
-	lines := []string{m.paint(ansiReverse+ansiBold, padRight(header, w))}
+	lines := []string{m.paint(styleHeader, padRight(header, w))}
 	visible := h - 2
 	if visible < 1 {
 		visible = 1

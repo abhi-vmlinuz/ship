@@ -33,7 +33,8 @@ Give ship an interactive face: a dashboard over every managed project where you 
 - **Shared engine:** the release orchestration moves from `internal/cli/release.go` to `internal/release.Run(ctx, Options)`, with the log as an `io.Writer`. The CLI and the TUI both call it; no duplicated pipeline logic.
 - **Jobs:** one at a time. A job runs in a goroutine, writes log lines through an event writer, and posts step/done events to the model. While a job runs, conflicting actions are refused with a status line.
 - **Live metrics:** a refresh effect every 3 seconds collects project rows and the selected detail off the UI goroutine and posts them back. No network calls in the refresh loop (`gh` is only consulted by explicit actions).
-- **Rendering:** full-frame redraw on the alternate screen; every line is truncated to the terminal width; colors are plain ANSI and disabled by `NO_COLOR`.
+- **Rendering:** full-frame redraw on the alternate screen with explicit CRLF line endings (raw mode disables newline translation); every line is truncated to the terminal width.
+- **Theme:** ship paints its own 256-color palette (soft text on a dark background) so the UI looks identical on light and dark terminals. Styles restore the base palette after each span instead of relying on a full reset, and are applied after layout, never inside padded content (ANSI would corrupt the width math). `NO_COLOR` disables all styling.
 
 ## Layout
 

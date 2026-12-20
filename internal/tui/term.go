@@ -89,7 +89,11 @@ func Run(opts Options) int {
 // frame wraps a rendered view in cursor control. Raw mode disables the
 // kernel's newline translation, so every line break must be an explicit CRLF.
 func frame(m Model) string {
-	return homeCursor + strings.ReplaceAll(m.View(), "\n", "\r\n") + clearBelow
+	body := strings.ReplaceAll(m.View(), "\n", "\r\n")
+	if m.NoColor {
+		return homeCursor + body + clearBelow
+	}
+	return homeCursor + sgrBase + body + clearBelow + "\x1b[0m"
 }
 
 // execEffects performs the side effects Update asked for.
