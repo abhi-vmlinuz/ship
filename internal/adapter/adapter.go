@@ -69,24 +69,34 @@ type Adapter interface {
 	Build(ctx context.Context, req BuildRequest) ([]Artifact, error)
 }
 
-var registry []Adapter
+var (
+	registry []Adapter
+	fallback []Adapter
+)
 
 func Register(a Adapter) { registry = append(registry, a) }
 
-// Detect returns the first adapter that recognizes dir.
+// RegisterFallback registers an adapter that is only tried when no other matches.
+func RegisterFallback(a Adapter) { fallback = append(fallback, a) }
+
+// Detect returns the first adapter that recognizes dir, fallbacks last.
 func Detect(dir string) (*Detection, Adapter, bool) {
-	for _, a := range registry {
-		if d, ok := a.Detect(dir); ok {
-			return d, a, true
+	for _, list := range [][]Adapter{registry, fallback} {
+		for _, a := range list {
+			if d, ok := a.Detect(dir); ok {
+				return d, a, true
+			}
 		}
 	}
 	return nil, nil, false
 }
 
 func Get(name string) (Adapter, bool) {
-	for _, a := range registry {
-		if a.Name() == name {
-			return a, true
+	for _, list := range [][]Adapter{registry, fallback} {
+		for _, a := range list {
+			if a.Name() == name {
+				return a, true
+			}
 		}
 	}
 	return nil, false
