@@ -23,6 +23,8 @@ type Context struct {
 	Notes     string
 	Provider  provider.Provider
 	DryRun    bool
+	Draft     bool
+	NoCommit  bool
 	WorkDir   string
 	Journal   *Journal
 	Log       io.Writer
