@@ -69,3 +69,29 @@ func TestChecksIncludeRegisteredProjects(t *testing.T) {
 		t.Fatalf("registered project not reported")
 	}
 }
+
+func TestDoctorReportsMissingRustCrossLinker(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	repo := t.TempDir()
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
+	if err := config.SaveProject(repo, config.Project{
+		Name:  "rusty",
+		Build: config.ProjectBuild{Adapter: "rust", Targets: []string{"linux/arm64"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveRegistry([]string{repo}); err != nil {
+		t.Fatal(err)
+	}
+	// With rustup absent every rust cross check fails; it must be visible.
+	var found bool
+	for _, c := range Checks() {
+		if c.Check == "rust rusty linux/arm64" && c.Status == "missing" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing rust target check: %+v", Checks())
+	}
+}

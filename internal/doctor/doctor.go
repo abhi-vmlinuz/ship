@@ -1,12 +1,14 @@
 package doctor
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/config"
 )
 
@@ -78,11 +80,34 @@ func Checks() []Check {
 			add(p, "missing", "not a git repo")
 			continue
 		}
-		if _, err := config.LoadProject(p); err != nil {
+		proj, err := config.LoadProject(p)
+		if err != nil {
 			add(p, "warn", "no ship.toml (run ship add)")
 			continue
 		}
 		add(p, "ok", "registered")
+		if proj.Build.Adapter != "rust" {
+			continue
+		}
+		ad, ok := adapter.Get("rust")
+		validator, _ := ad.(adapter.TargetValidator)
+		if !ok || validator == nil {
+			continue
+		}
+		for _, name := range proj.Build.Targets {
+			tg, err := adapter.ParseTarget(name)
+			if err != nil {
+				add(fmt.Sprintf("rust %s %s", proj.Name, name), "missing", err.Error())
+				continue
+			}
+			detail := "ready"
+			status := "ok"
+			if err := validator.ValidateTarget(tg); err != nil {
+				detail = err.Error()
+				status = "missing"
+			}
+			add(fmt.Sprintf("rust %s %s", proj.Name, name), status, detail)
+		}
 	}
 	return checks
 }

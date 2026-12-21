@@ -91,12 +91,89 @@ func (rustAdapter) ValidateTarget(t Target) error {
 	if err != nil {
 		return fmt.Errorf("rust target %s not verified: %v", triple, err)
 	}
+	installed := false
 	for _, l := range strings.Fields(string(out)) {
 		if l == triple {
-			return nil
+			installed = true
+			break
 		}
 	}
-	return fmt.Errorf("rust target %s not installed (rustup target add %s)", triple, triple)
+	if !installed {
+		return fmt.Errorf("rust target %s not installed (rustup target add %s)", triple, triple)
+	}
+	if findRustCrossLinker(t) == "" {
+		return fmt.Errorf("rust target %s needs a cross linker: install the distro gcc-aarch64-linux-gnu package or set %s", triple, rustLinkerEnvKey(t))
+	}
+	return nil
+}
+
+func rustLinkerEnvKey(t Target) string {
+	switch t {
+	case Target{OS: "linux", Arch: "arm64"}:
+		return "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER"
+	}
+	return ""
+}
+
+func rustCCEnvKeys(t Target) []string {
+	switch t {
+	case Target{OS: "linux", Arch: "arm64"}:
+		return []string{"CC_aarch64_unknown_linux_gnu", "CC_aarch64-unknown-linux-gnu"}
+	}
+	return nil
+}
+
+func rustArEnvKey(t Target) string {
+	switch t {
+	case Target{OS: "linux", Arch: "arm64"}:
+		return "AR_aarch64_unknown_linux_gnu"
+	}
+	return ""
+}
+
+func rustCrossLinkerCandidates(t Target) []string {
+	switch t {
+	case Target{OS: "linux", Arch: "arm64"}:
+		return []string{"aarch64-linux-gnu-gcc", "aarch64-linux-gnu-cc", "aarch64-redhat-linux-gcc"}
+	}
+	return nil
+}
+
+// findRustCrossLinker returns the configured linker for a cross target, or a
+// cross compiler found on PATH.
+func findRustCrossLinker(t Target) string {
+	if key := rustLinkerEnvKey(t); key != "" {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	for _, name := range rustCrossLinkerCandidates(t) {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// rustBuildEnv adds the linker variables cargo needs for cross-compilation.
+func rustBuildEnv(t Target) []string {
+	env := os.Environ()
+	add := func(key, val string) {
+		if key == "" || val == "" || os.Getenv(key) != "" {
+			return
+		}
+		env = append(env, key+"="+val)
+	}
+	if linker := findRustCrossLinker(t); linker != "" {
+		add(rustLinkerEnvKey(t), linker)
+		for _, ccKey := range rustCCEnvKeys(t) {
+			add(ccKey, linker)
+		}
+		if p, err := exec.LookPath("aarch64-linux-gnu-ar"); err == nil {
+			add(rustArEnvKey(t), p)
+		}
+	}
+	return env
 }
 
 func (rustAdapter) Build(ctx context.Context, req BuildRequest) ([]Artifact, error) {
@@ -116,6 +193,7 @@ func (rustAdapter) Build(ctx context.Context, req BuildRequest) ([]Artifact, err
 
 	cmd := exec.CommandContext(ctx, "cargo", "build", "--release", "--target", triple)
 	cmd.Dir = req.Project.Path
+	cmd.Env = rustBuildEnv(req.Target)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("cargo build: %v: %s", err, out)
 	}
