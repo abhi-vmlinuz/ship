@@ -292,6 +292,22 @@ func TestThemePickerLivePreview(t *testing.T) {
 	}
 }
 
+func TestMatrixTracksAllPackageFormatsAndSkip(t *testing.T) {
+	m := sized(withProjects("ship"), 150, 32)
+	m.Run = NewRunView("ship", "v0.1.3", []string{"linux/amd64", "linux/arm64"}, nil)
+	m.Run.Apply("built ship for linux/amd64")
+	m.Run.Apply("packaged ship-0.1.3-1.x86_64.rpm")
+	m.Run.Apply("skipped rpm for linux/arm64: rpm for aarch64 needs an aarch64 host")
+	m.Run.Apply("packaged ship-0.1.3-1.x86_64.xbps")
+	m.Run.Apply("signed checksums.txt")
+	out := plain(m.View())
+	for _, want := range []string{"amd64/rpm", "amd64/xbps", "arm64/rpm", "[SKIP]", "sign/minisig"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 func TestHelpScreen(t *testing.T) {
 	m := sized(New(), 80, 24)
 	m.Screen = ScreenHelp

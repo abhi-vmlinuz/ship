@@ -137,6 +137,17 @@ func CollectRelease(row ProjectRow) *RunView {
 			}
 		}
 	}
+	// Also show non-tar package assets (.deb, .rpm, .xbps) in the targets matrix.
+	for _, a := range r.Artifacts {
+		if strings.HasSuffix(a, ".deb") || strings.HasSuffix(a, ".rpm") || strings.HasSuffix(a, ".xbps") {
+			r.Targets = append(r.Targets, TargetRow{
+				Name:     formatLabelForArtifact(a),
+				Status:   "ok",
+				Progress: 100,
+				Artifact: a,
+			})
+		}
+	}
 	if lines, err := previewNotes(row.Path); err == nil {
 		r.Notes = lines
 	}

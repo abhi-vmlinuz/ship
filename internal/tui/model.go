@@ -233,6 +233,7 @@ type RunView struct {
 	SignKey      string
 	JournalPath  string
 	Forge        string
+	Formats      []string
 	Started      time.Time
 	Finished     time.Time
 	Steps        []StepRow
@@ -291,6 +292,21 @@ func NewRunView(project, tag string, targets, context []string) *RunView {
 		arch := expectedArchiveName(project, tag, t)
 		r.Targets = append(r.Targets, TargetRow{Name: t, Status: "queued", Artifact: arch})
 		r.ArtifactRows = append(r.ArtifactRows, ArtifactRow{Name: arch, Status: "pending", Note: "queued"})
+	}
+	// Seed expected rows for non-tar package formats when configured.
+	if len(r.Formats) > 0 {
+		for _, t := range targets {
+			arch := t
+			if _, a, ok := strings.Cut(t, "/"); ok {
+				arch = a
+			}
+			for _, fm := range r.Formats {
+				if fm == "tar.gz" {
+					continue
+				}
+				r.Targets = append(r.Targets, TargetRow{Name: arch + "/" + fm, Status: "queued"})
+			}
+		}
 	}
 	return r
 }
@@ -367,6 +383,9 @@ func (r *RunView) Apply(line string) {
 				if stepName == "build" {
 					r.startNextQueuedTarget(now)
 				}
+				if stepName == "sign" {
+					r.upsertOpRow("sign/minisig", "building", "checksums.txt.minisig", 45, now)
+				}
 			}
 		}
 		return
@@ -390,6 +409,44 @@ func (r *RunView) Apply(line string) {
 		ar := r.ensureArtifactRow(name)
 		ar.Status = "ok"
 		ar.Note = "packaged"
+		label := formatLabelForArtifact(name)
+		r.upsertOpRow(label, "ok", name, 100, now)
+		return
+	}
+	if rest, ok := strings.CutPrefix(line, "skipped "); ok {
+		// e.g. "skipped rpm for linux/arm64: rpm for aarch64 needs an aarch64 host..."
+		head, reason, _ := strings.Cut(rest, ":")
+		fmtName, target, found := strings.Cut(strings.TrimSpace(head), " for ")
+		if found {
+			arch := strings.TrimSpace(target)
+			if _, a, ok := strings.Cut(arch, "/"); ok {
+				arch = a
+			}
+			label := arch + "/" + strings.TrimSpace(fmtName)
+			r.upsertOpRow(label, "skipped", strings.TrimSpace(reason), 100, now)
+		} else {
+			r.upsertOpRow(strings.TrimSpace(head), "skipped", strings.TrimSpace(reason), 100, now)
+		}
+		return
+	}
+	if rest, ok := strings.CutPrefix(line, "uploaded "); ok {
+		name := strings.TrimSpace(rest)
+		ar := r.ensureArtifactRow(name)
+		ar.Status = "ok"
+		ar.Note = "uploaded"
+		label := formatLabelForArtifact(name)
+		for i := range r.Targets {
+			if r.Targets[i].Artifact == name {
+				r.Targets[i].Status = "ok"
+				r.Targets[i].Progress = 100
+				return
+			}
+		}
+		if strings.HasPrefix(name, "checksums") {
+			r.upsertOpRow("sign/minisig", "ok", name, 100, now)
+			return
+		}
+		r.upsertOpRow(label, "ok", name, 100, now)
 		return
 	}
 	if rest, ok := strings.CutPrefix(line, "signed "); ok {
@@ -398,6 +455,7 @@ func (r *RunView) Apply(line string) {
 		ar := r.ensureArtifactRow(name)
 		ar.Status = "ok"
 		ar.Note = "signed"
+		r.upsertOpRow("sign/minisig", "ok", name+".minisig", 100, now)
 		return
 	}
 	if strings.Contains(line, "checksums.txt") && strings.Contains(line, "sign") {
@@ -406,6 +464,54 @@ func (r *RunView) Apply(line string) {
 			ar.Note = "checksums ready"
 		}
 	}
+}
+
+func formatLabelForArtifact(name string) string {
+	ext := "pkg"
+	switch {
+	case strings.HasSuffix(name, ".tar.gz"):
+		ext = "tar.gz"
+	case strings.HasSuffix(name, ".deb"):
+		ext = "deb"
+	case strings.HasSuffix(name, ".rpm"):
+		ext = "rpm"
+	case strings.HasSuffix(name, ".xbps"):
+		ext = "xbps"
+	}
+	arch := ""
+	switch {
+	case strings.Contains(name, "amd64") || strings.Contains(name, "x86_64"):
+		arch = "amd64"
+	case strings.Contains(name, "arm64") || strings.Contains(name, "aarch64"):
+		arch = "arm64"
+	}
+	if arch != "" {
+		return arch + "/" + ext
+	}
+	return ext
+}
+
+func (r *RunView) upsertOpRow(label, status, artifact string, progress int, now time.Time) {
+	for i := range r.Targets {
+		if r.Targets[i].Name == label {
+			r.Targets[i].Status = status
+			r.Targets[i].Progress = progress
+			if artifact != "" {
+				r.Targets[i].Artifact = artifact
+			}
+			if !r.Targets[i].Started.IsZero() {
+				r.Targets[i].Duration = now.Sub(r.Targets[i].Started)
+			}
+			return
+		}
+	}
+	r.Targets = append(r.Targets, TargetRow{
+		Name:     label,
+		Status:   status,
+		Artifact: artifact,
+		Progress: progress,
+		Started:  now,
+	})
 }
 
 func (r *RunView) startNextQueuedTarget(now time.Time) {

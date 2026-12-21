@@ -886,6 +886,10 @@ func (m Model) richTargetLines(innerW int) []string {
 		case "building":
 			icon = m.paint(styleYellow, spinnerGlyph(m.AnimFrame))
 			badge = m.paint(styleCyan, padRight("[BUILD]", statusW))
+		case "skipped":
+			icon = m.paint(styleYellow, "-")
+			badge = m.paint(styleYellow, padRight("[SKIP]", statusW))
+			pct = 0
 		case "failed":
 			icon = m.paint(styleRed, "x")
 			badge = m.paint(styleRed, padRight("[FAIL]", statusW))
