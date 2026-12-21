@@ -217,6 +217,23 @@ release.
 ship tui
 ```
 
+### ship mcp
+
+```
+ship mcp
+```
+
+Runs a Model Context Protocol server on stdio (newline-delimited JSON-RPC 2.0),
+for AI assistants that want to drive ship. Tools: `ship_list_projects`,
+`ship_project_status`, `ship_doctor`, `ship_version`, `ship_release` and
+`ship_verify`. `ship_release` is a dry run by default; it only releases when
+called with `dry_run=false` and `confirm=true`. Logs never go to stdout, which
+carries the protocol.
+
+```sh
+ship mcp   # speak MCP on stdin/stdout
+```
+
 ### ship completion
 
 ```

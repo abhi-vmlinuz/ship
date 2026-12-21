@@ -60,6 +60,11 @@ s settings, d doctor, V set version, l log, ? help, q quit. The release
 options form covers every release flag; R starts. On the run screen:
 esc back, x abort, l log.
 .TP
+.B mcp
+Run a Model Context Protocol server on stdio, exposing ship's projects,
+status, doctor, version, release (dry run unless dry_run=false and
+confirm=true) and verify as tools.
+.TP
 .B completion [bash|zsh|fish]
 Print a shell completion script.
 .TP
