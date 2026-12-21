@@ -7,11 +7,17 @@ import (
 
 func TestFramePaintsOwnBackground(t *testing.T) {
 	m := sized(withProjects("x"), 40, 10)
-	if !strings.Contains(frame(m), sgrBase) {
-		t.Fatal("frame does not set the app background")
+	// Default (Terminal) theme leaves the terminal background transparent.
+	if strings.Contains(frame(m), "\x1b[48;2;") {
+		t.Fatal("default terminal theme should not force a solid RGB background")
+	}
+	// A solid theme (e.g. catppuccin) paints its own RGB background.
+	m.ThemeIdx = themeIndex("catppuccin")
+	if !strings.Contains(frame(m), "\x1b[48;2;30;30;46m") {
+		t.Fatal("solid theme frame does not set its RGB background")
 	}
 	m.NoColor = true
-	if strings.Contains(frame(m), sgrBase) {
+	if strings.Contains(frame(m), "\x1b[48;2;") {
 		t.Fatal("background set with NoColor")
 	}
 }

@@ -2,12 +2,14 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
+	"github.com/abhi-vmlinuz/ship/internal/history"
 )
 
 type Screen int
@@ -18,6 +20,7 @@ const (
 	ScreenHelp
 	ScreenSettings
 	ScreenDoctor
+	ScreenHistory
 )
 
 type KeyType int
@@ -31,6 +34,8 @@ const (
 	KeyBackspace
 	KeyCtrlC
 	KeyTab
+	KeyLeft
+	KeyRight
 )
 
 // KeyMsg is one decoded key press.
@@ -41,6 +46,10 @@ type KeyMsg struct {
 
 // TickMsg fires on the refresh timer.
 type TickMsg time.Time
+
+// AnimTickMsg fires rapidly while a job is running to animate spinners,
+// elapsed timers, and active progress bars.
+type AnimTickMsg time.Time
 
 // RefreshMsg carries freshly collected project rows and detail.
 type RefreshMsg struct {
@@ -69,9 +78,23 @@ type DoctorMsg struct {
 
 // SettingsMsg delivers loaded configuration for the settings screen.
 type SettingsMsg struct {
-	Global  config.Global
-	Project *config.Project
-	Path    string
+	Global          config.Global
+	Project         *config.Project
+	Path            string
+	DetectedLicense string
+	Err             error
+}
+
+// StatusMsg surfaces the result of an async CLI operation (save, add, scan, init).
+type StatusMsg struct {
+	Text    string
+	Err     bool
+	Refresh bool
+}
+
+// HistoryMsg delivers release history entries (equivalent to `ship log`).
+type HistoryMsg struct {
+	Entries []history.Entry
 	Err     error
 }
 
@@ -86,6 +109,7 @@ type ProjectRow struct {
 	Latest  string
 	NextTag string
 	Targets []string
+	Formats []string
 	Dirty   bool
 	Journal string
 	Err     string
@@ -122,6 +146,27 @@ type SaveSettings struct {
 	Path    string
 }
 
+// OpenHistory loads release history entries from state.
+type OpenHistory struct{}
+
+// AddProject registers a git repo in the fleet (equivalent to `ship add`).
+type AddProject struct {
+	Path  string
+	Name  string
+	Forge string
+}
+
+// ScanDir discovers and registers git repos under Root (equivalent to `ship scan --add`).
+type ScanDir struct {
+	Root string
+}
+
+// InitProject writes ship.toml in Path (equivalent to `ship init`).
+type InitProject struct {
+	Path string
+	Lang string
+}
+
 // StartJob launches a background job.
 type StartJob struct {
 	Spec JobSpec
@@ -138,6 +183,7 @@ type JobSpec struct {
 	Tag         string
 	Bump        string
 	Targets     string
+	Formats     string
 	Draft       bool
 	DryRun      bool
 	Resume      bool
@@ -148,63 +194,179 @@ type JobSpec struct {
 
 // StepRow is one pipeline step on the run screen.
 type StepRow struct {
-	Name   string
-	Status string // pending, running, ok, failed
-	Detail string
+	Name     string
+	Status   string // pending, running, ok, failed
+	Detail   string
+	Hint     string
+	Started  time.Time
+	Duration time.Duration
 }
 
 // TargetRow is one build target on the run screen.
 type TargetRow struct {
 	Name     string
-	Status   string // queued, ok
+	Status   string // queued, building, ok, failed
 	Artifact string
+	Progress int // 0..100
+	Size     string
+	Started  time.Time
+	Duration time.Duration
+}
+
+// ArtifactRow tracks a single release asset (checksums, signature, archive).
+type ArtifactRow struct {
+	Name   string
+	Status string // pending, building, ok, failed
+	Size   string
+	Note   string
 }
 
 // RunView is the live release screen state.
 type RunView struct {
-	Project   string
-	Tag       string
-	Steps     []StepRow
-	Targets   []TargetRow
-	Artifacts []string
-	Notes     []string
-	Context   []string
-	Done      bool
-	Err       error
+	Project      string
+	Tag          string
+	PrevTag      string
+	Bump         string
+	DryRun       bool
+	Branch       string
+	Adapter      string
+	SignKey      string
+	JournalPath  string
+	Forge        string
+	Started      time.Time
+	Finished     time.Time
+	Steps        []StepRow
+	Targets      []TargetRow
+	Artifacts    []string
+	ArtifactRows []ArtifactRow
+	Notes        []string
+	Context      []string
+	Done         bool
+	Err          error
 }
 
 var pipelineSteps = []string{"preflight", "bump", "build", "package", "sign", "tag", "publish"}
+
+func stepDefaultHint(name string) string {
+	switch name {
+	case "preflight":
+		return "clean tree, auth, keys, targets ok"
+	case "bump":
+		return "version rewrite, commit"
+	case "build":
+		return "building targets matrix"
+	case "package":
+		return "tar.gz archives + checksums"
+	case "sign":
+		return "minisign"
+	case "tag":
+		return "push release tag"
+	case "publish":
+		return "github release"
+	default:
+		return ""
+	}
+}
+
+func expectedArchiveName(project, tag, target string) string {
+	ver := strings.TrimPrefix(tag, "v")
+	if ver == "" {
+		ver = "next"
+	}
+	osArch := strings.ReplaceAll(target, "/", "_")
+	return fmt.Sprintf("%s_%s_%s.tar.gz", project, ver, osArch)
+}
 
 // NewRunView seeds a run for a project.
 func NewRunView(project, tag string, targets, context []string) *RunView {
 	r := &RunView{Project: project, Tag: tag, Context: context}
 	for _, s := range pipelineSteps {
-		r.Steps = append(r.Steps, StepRow{Name: s, Status: "pending"})
+		r.Steps = append(r.Steps, StepRow{Name: s, Status: "pending", Hint: stepDefaultHint(s)})
+	}
+	r.ArtifactRows = []ArtifactRow{
+		{Name: "checksums.txt", Status: "pending", Note: "pending package step"},
+		{Name: "checksums.txt.minisig", Status: "pending", Note: "pending sign step"},
 	}
 	for _, t := range targets {
-		r.Targets = append(r.Targets, TargetRow{Name: t, Status: "queued"})
+		arch := expectedArchiveName(project, tag, t)
+		r.Targets = append(r.Targets, TargetRow{Name: t, Status: "queued", Artifact: arch})
+		r.ArtifactRows = append(r.ArtifactRows, ArtifactRow{Name: arch, Status: "pending", Note: "queued"})
 	}
 	return r
 }
 
 var stepRE = regexp.MustCompile(`^\[\d+/\d+\] (\w+)(?: ok \(([^)]+)\)| failed: (.*))?$`)
 
+func parseStepDuration(detail string) time.Duration {
+	if detail == "" {
+		return 0
+	}
+	if d, err := time.ParseDuration(detail); err == nil {
+		return d
+	}
+	return 0
+}
+
+func (r *RunView) ensureArtifactRow(name string) *ArtifactRow {
+	for i := range r.ArtifactRows {
+		if r.ArtifactRows[i].Name == name {
+			return &r.ArtifactRows[i]
+		}
+	}
+	r.ArtifactRows = append(r.ArtifactRows, ArtifactRow{Name: name, Status: "pending"})
+	return &r.ArtifactRows[len(r.ArtifactRows)-1]
+}
+
 // Apply folds one pipeline log line into the view.
 func (r *RunView) Apply(line string) {
+	now := time.Now()
 	if m := stepRE.FindStringSubmatch(line); m != nil {
+		stepName := m[1]
 		for i := range r.Steps {
-			if r.Steps[i].Name != m[1] {
+			if r.Steps[i].Name != stepName {
 				continue
 			}
 			switch {
 			case m[2] != "":
 				r.Steps[i].Status = "ok"
 				r.Steps[i].Detail = m[2]
+				if d := parseStepDuration(m[2]); d > 0 {
+					r.Steps[i].Duration = d
+				} else if !r.Steps[i].Started.IsZero() {
+					r.Steps[i].Duration = now.Sub(r.Steps[i].Started)
+				}
+				if stepName == "package" {
+					if ar := r.ensureArtifactRow("checksums.txt"); ar.Status == "pending" {
+						ar.Status = "ok"
+						ar.Note = "ready"
+					}
+				}
+				if stepName == "sign" {
+					if ar := r.ensureArtifactRow("checksums.txt.minisig"); ar.Status == "pending" {
+						ar.Status = "ok"
+						ar.Note = "signed"
+					}
+				}
 			case m[3] != "":
 				r.Steps[i].Status = "failed"
 				r.Steps[i].Detail = m[3]
+				if !r.Steps[i].Started.IsZero() {
+					r.Steps[i].Duration = now.Sub(r.Steps[i].Started)
+				}
+				for j := range r.Targets {
+					if r.Targets[j].Status == "building" {
+						r.Targets[j].Status = "failed"
+						r.Targets[j].Duration = now.Sub(r.Targets[j].Started)
+					}
+				}
 			default:
 				r.Steps[i].Status = "running"
+				if r.Steps[i].Started.IsZero() {
+					r.Steps[i].Started = now
+				}
+				if stepName == "build" {
+					r.startNextQueuedTarget(now)
+				}
 			}
 		}
 		return
@@ -212,47 +374,142 @@ func (r *RunView) Apply(line string) {
 	if rest, ok := strings.CutPrefix(line, "built "); ok {
 		bin, target, found := strings.Cut(rest, " for ")
 		if found {
-			for i := range r.Targets {
-				if r.Targets[i].Name == target {
-					r.Targets[i].Status = "ok"
-					if r.Targets[i].Artifact == "" {
-						r.Targets[i].Artifact = bin
-					} else {
-						r.Targets[i].Artifact += "," + bin
-					}
-				}
-			}
+			r.markTargetBuilt(target, bin, now)
+		}
+		return
+	}
+	if rest, ok := strings.CutPrefix(line, "would build "); ok {
+		if bin, target, found := strings.Cut(rest, " for "); found {
+			r.markTargetBuilt(target, bin, now)
 		}
 		return
 	}
 	if rest, ok := strings.CutPrefix(line, "packaged "); ok {
-		r.Artifacts = append(r.Artifacts, rest)
+		name := strings.TrimSpace(rest)
+		r.Artifacts = append(r.Artifacts, name)
+		ar := r.ensureArtifactRow(name)
+		ar.Status = "ok"
+		ar.Note = "packaged"
 		return
 	}
 	if rest, ok := strings.CutPrefix(line, "signed "); ok {
-		r.Artifacts = append(r.Artifacts, rest+" (signed)")
+		name := strings.TrimSpace(rest)
+		r.Artifacts = append(r.Artifacts, name+" (signed)")
+		ar := r.ensureArtifactRow(name)
+		ar.Status = "ok"
+		ar.Note = "signed"
+		return
+	}
+	if strings.Contains(line, "checksums.txt") && strings.Contains(line, "sign") {
+		if ar := r.ensureArtifactRow("checksums.txt"); ar.Status == "pending" {
+			ar.Status = "ok"
+			ar.Note = "checksums ready"
+		}
 	}
 }
 
-// Field is one row of an editable form.
+func (r *RunView) startNextQueuedTarget(now time.Time) {
+	for i := range r.Targets {
+		if r.Targets[i].Status == "building" {
+			return
+		}
+	}
+	for i := range r.Targets {
+		if r.Targets[i].Status == "queued" {
+			r.Targets[i].Status = "building"
+			r.Targets[i].Started = now
+			if r.Targets[i].Progress < 10 {
+				r.Targets[i].Progress = 12
+			}
+			for j := range r.ArtifactRows {
+				if strings.Contains(r.ArtifactRows[j].Name, strings.ReplaceAll(r.Targets[i].Name, "/", "_")) && r.ArtifactRows[j].Status == "pending" {
+					r.ArtifactRows[j].Status = "building"
+					r.ArtifactRows[j].Note = "compiling..."
+				}
+			}
+			return
+		}
+	}
+}
+
+func (r *RunView) markTargetBuilt(target, bin string, now time.Time) {
+	osArch := strings.ReplaceAll(target, "/", "_")
+	for i := range r.Targets {
+		if r.Targets[i].Name == target {
+			r.Targets[i].Status = "ok"
+			r.Targets[i].Progress = 100
+			if !r.Targets[i].Started.IsZero() {
+				r.Targets[i].Duration = now.Sub(r.Targets[i].Started)
+			}
+			if r.Targets[i].Artifact == "" || strings.HasSuffix(r.Targets[i].Artifact, ".tar.gz") {
+				r.Targets[i].Artifact = bin
+			} else {
+				r.Targets[i].Artifact += "," + bin
+			}
+		}
+	}
+	for i := range r.ArtifactRows {
+		if strings.Contains(r.ArtifactRows[i].Name, osArch) && r.ArtifactRows[i].Status != "ok" {
+			r.ArtifactRows[i].Status = "building"
+			r.ArtifactRows[i].Note = "built, awaiting package"
+		}
+	}
+	r.startNextQueuedTarget(now)
+}
+
+// TickProgress smoothly animates active building targets between log events.
+func (r *RunView) TickProgress(now time.Time) {
+	for i := range r.Targets {
+		if r.Targets[i].Status != "building" {
+			continue
+		}
+		if r.Targets[i].Started.IsZero() {
+			r.Targets[i].Started = now
+		}
+		r.Targets[i].Duration = now.Sub(r.Targets[i].Started)
+		if r.Targets[i].Progress < 92 {
+			step := 3
+			if r.Targets[i].Progress > 70 {
+				step = 1
+			}
+			r.Targets[i].Progress += step
+		}
+	}
+}
+
+// Elapsed returns the total duration of this run.
+func (r *RunView) Elapsed(now time.Time) time.Duration {
+	if r == nil || r.Started.IsZero() {
+		return 0
+	}
+	if !r.Finished.IsZero() {
+		return r.Finished.Sub(r.Started)
+	}
+	return now.Sub(r.Started)
+}
+
+// Field is one row of an editable form or settings category.
 type Field struct {
-	Key     string
-	Label   string
-	Value   string
-	Kind    string // text, toggle, choice
-	Options []string
-	Bool    bool
+	Key      string
+	Label    string
+	Desc     string
+	Category string
+	Value    string
+	Kind     string // text, toggle, choice, action
+	Options  []string
+	Bool     bool
 }
 
 // Form is a modal editor for release options or a version.
 type Form struct {
-	Title    string
-	Action   string // release, version
-	Project  string
-	Path     string
-	Fields   []Field
-	Selected int
-	Editing  bool
+	Title       string
+	Action      string // release, version, attach, add, scan, init
+	Project     string
+	Path        string
+	Fields      []Field
+	Selected    int
+	Editing     bool
+	FileBrowser *FileBrowser
 }
 
 func newReleaseForm(row ProjectRow) *Form {
@@ -264,13 +521,14 @@ func newReleaseForm(row ProjectRow) *Form {
 		Fields: []Field{
 			{Key: "bump", Label: "Bump", Kind: "choice", Value: "patch", Options: []string{"patch", "minor", "major"}},
 			{Key: "tag", Label: "Tag (empty = from bump)", Kind: "text"},
-			{Key: "targets", Label: "Targets", Kind: "text", Value: strings.Join(row.Targets, ",")},
+			{Key: "targets", Label: "Targets", Kind: "readonly", Value: strings.Join(row.Targets, ",")},
+			{Key: "formats", Label: "Formats", Kind: "readonly", Value: strings.Join(row.Formats, ",")},
 			{Key: "draft", Label: "Draft", Kind: "toggle"},
 			{Key: "dry-run", Label: "Dry run", Kind: "toggle"},
 			{Key: "resume", Label: "Resume", Kind: "toggle"},
 			{Key: "publish-only", Label: "Publish only", Kind: "toggle"},
 			{Key: "no-commit", Label: "No commit", Kind: "toggle"},
-			{Key: "notes", Label: "Notes file", Kind: "text"},
+			{Key: "notes", Label: "Notes file", Kind: "file"},
 		},
 	}
 }
@@ -285,6 +543,67 @@ func newVersionForm(row ProjectRow) *Form {
 	}
 }
 
+func newAttachForm(row ProjectRow, formats []string) *Form {
+	if len(formats) == 0 {
+		formats = row.Formats
+	}
+	if len(formats) == 0 {
+		formats = []string{"tar.gz"}
+	}
+	tag := row.Latest
+	if tag == "-" {
+		tag = ""
+	}
+	return &Form{
+		Title:   "attach packages to release: " + row.Name,
+		Action:  "attach",
+		Project: row.Name,
+		Path:    row.Path,
+		Fields: []Field{
+			{Key: "tag", Label: "Existing tag", Kind: "text", Value: tag},
+			{Key: "formats", Label: "Formats (deb,rpm,xbps)", Kind: "text", Value: strings.Join(formats, ",")},
+			{Key: "dry-run", Label: "Dry run", Kind: "toggle"},
+		},
+	}
+}
+
+func newAddProjectForm() *Form {
+	return &Form{
+		Title:  "add project (ship add)",
+		Action: "add",
+		Fields: []Field{
+			{Key: "path", Label: "Repo path", Kind: "text", Value: "."},
+			{Key: "name", Label: "Name override", Kind: "text"},
+			{Key: "forge", Label: "Forge override", Kind: "choice", Value: "", Options: []string{"", "github"}},
+		},
+	}
+}
+
+func newScanForm() *Form {
+	return &Form{
+		Title:  "scan directory (ship scan --add)",
+		Action: "scan",
+		Fields: []Field{
+			{Key: "root", Label: "Root directory", Kind: "text", Value: "."},
+		},
+	}
+}
+
+func newInitForm(defaultPath string) *Form {
+	if defaultPath == "" {
+		defaultPath = "."
+	}
+	return &Form{
+		Title:  "init ship.toml (ship init)",
+		Action: "init",
+		Path:   defaultPath,
+		Fields: []Field{
+			{Key: "path", Label: "Project path", Kind: "text", Value: defaultPath},
+			{Key: "lang", Label: "Adapter override", Kind: "choice", Value: "", Options: []string{"", "go", "rust", "node", "python", "shell", "generic"}},
+		},
+	}
+}
+
 // Spec turns a release form into a job.
 func (f *Form) Spec() JobSpec {
 	spec := JobSpec{Kind: "release", Project: f.Project, Path: f.Path, Bump: "patch"}
@@ -296,6 +615,8 @@ func (f *Form) Spec() JobSpec {
 			spec.Tag = fl.Value
 		case "targets":
 			spec.Targets = fl.Value
+		case "formats":
+			spec.Formats = fl.Value
 		case "draft":
 			spec.Draft = fl.Bool
 		case "dry-run":
@@ -313,41 +634,207 @@ func (f *Form) Spec() JobSpec {
 	return spec
 }
 
-// Settings is the configuration editor state.
+var settingsCategories = []string{
+	"General",
+	"Signing",
+	"Project",
+	"Packaging",
+	"Projects",
+	"Release",
+	"Doctor",
+	"Shortcuts",
+}
+
+// PickerOption is one row inside a dropdown checklist or single-select picker.
+type PickerOption struct {
+	Value    string
+	Hint     string
+	Selected bool
+	Locked   bool
+}
+
+// Picker is a sleek inline/modal dropdown for multi-select (formats) or
+// single-select (SPDX license) settings fields.
+type Picker struct {
+	FieldKey string
+	Title    string
+	Multi    bool
+	Options  []PickerOption
+	Cursor   int
+}
+
+var knownPackageFormats = []struct {
+	value string
+	hint  string
+}{
+	{"tar.gz", "portable archive (default)"},
+	{"deb", "Debian / Ubuntu package"},
+	{"rpm", "Fedora / RHEL package"},
+	{"xbps", "Void Linux package"},
+}
+
+var knownLicenses = []struct {
+	value string
+	hint  string
+}{
+	{"MIT", "permissive short license"},
+	{"Apache-2.0", "permissive with patent grant"},
+	{"GPL-3.0-only", "strong copyleft v3"},
+	{"GPL-2.0-only", "strong copyleft v2"},
+	{"BSD-3-Clause", "permissive 3-clause"},
+	{"BSD-2-Clause", "permissive 2-clause"},
+	{"ISC", "minimal permissive"},
+	{"MPL-2.0", "weak file-level copyleft"},
+	{"LGPL-3.0-only", "library copyleft"},
+	{"Unlicense", "public domain dedication"},
+	{"Proprietary", "closed / all rights reserved"},
+}
+
+func newFormatsPicker(current []string) *Picker {
+	set := map[string]bool{}
+	if len(current) == 0 {
+		set["tar.gz"] = true
+	} else {
+		for _, f := range current {
+			set[strings.TrimSpace(f)] = true
+		}
+	}
+	opts := make([]PickerOption, 0, len(knownPackageFormats))
+	for _, kf := range knownPackageFormats {
+		locked := kf.value == "tar.gz"
+		hint := kf.hint
+		if locked {
+			hint = "required (updater contract)"
+		}
+		opts = append(opts, PickerOption{
+			Value:    kf.value,
+			Hint:     hint,
+			Selected: locked || set[kf.value],
+			Locked:   locked,
+		})
+	}
+	return &Picker{
+		FieldKey: "package.formats",
+		Title:    "SELECT PACKAGE FORMATS",
+		Multi:    true,
+		Options:  opts,
+	}
+}
+
+func newLicensePicker(current, detected string) *Picker {
+	opts := make([]PickerOption, 0, len(knownLicenses))
+	cursor := 0
+	for i, kl := range knownLicenses {
+		hint := kl.hint
+		if detected != "" && kl.value == detected {
+			hint = "detected from repo LICENSE"
+		}
+		sel := kl.value == current || (current == "" && kl.value == detected)
+		if sel {
+			cursor = i
+		}
+		opts = append(opts, PickerOption{
+			Value:    kl.value,
+			Hint:     hint,
+			Selected: sel,
+		})
+	}
+	return &Picker{
+		FieldKey: "package.license",
+		Title:    "SELECT SPDX LICENSE",
+		Multi:    false,
+		Options:  opts,
+		Cursor:   cursor,
+	}
+}
+
+// Settings is the two-pane Preferences & Operations Hub state.
 type Settings struct {
-	Selected int
-	Editing  bool
-	Global   config.Global
-	Project  *config.Project
-	Path     string
-	Fields   []Field
+	Category        int
+	FocusRight      bool
+	Selected        int
+	Editing         bool
+	EditBuf         string
+	Picker          *Picker
+	DetectedLicense string
+	Dirty           bool
+	Global          config.Global
+	Project         *config.Project
+	Path            string
+	Fields          []Field
 }
 
 // NewSettings builds the editor for the global config and an optional project.
 func NewSettings(g config.Global, p *config.Project, path string) *Settings {
-	s := &Settings{Global: g, Project: p, Path: path}
+	s := &Settings{Global: g, Project: p, Path: path, FocusRight: true}
 	s.rebuild()
 	return s
 }
 
+func (s *Settings) CategoryName() string {
+	if s.Category < 0 || s.Category >= len(settingsCategories) {
+		return settingsCategories[0]
+	}
+	return settingsCategories[s.Category]
+}
+
+// CategoryFields returns the fields belonging to the active category.
+func (s *Settings) CategoryFields() []Field {
+	cat := s.CategoryName()
+	var out []Field
+	for _, f := range s.Fields {
+		if f.Category == cat {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 func (s *Settings) rebuild() {
 	s.Fields = []Field{
-		{Key: "global.targets", Label: "global targets", Kind: "text", Value: strings.Join(s.Global.Build.Targets, ",")},
-		{Key: "global.concurrency", Label: "global concurrency", Kind: "text", Value: fmt.Sprint(s.Global.Build.Concurrency)},
-		{Key: "global.sign.key", Label: "global sign key", Kind: "text", Value: s.Global.Sign.Key},
-		{Key: "global.sign.public_key", Label: "global public key", Kind: "text", Value: s.Global.Sign.PublicKey},
+		// General
+		{Key: "global.targets", Category: "General", Label: "Default Build Targets", Desc: "Comma-separated OS/arch matrix when a project has no override", Kind: "text", Value: strings.Join(s.Global.Build.Targets, ",")},
+		{Key: "global.concurrency", Category: "General", Label: "Build Concurrency", Desc: "Maximum number of parallel builds during a release", Kind: "text", Value: fmt.Sprint(s.Global.Build.Concurrency)},
+		// Signing
+		{Key: "global.sign.key", Category: "Signing", Label: "Minisign Private Key", Desc: "Path to the secret key used to sign checksums.txt", Kind: "text", Value: s.Global.Sign.Key},
+		{Key: "global.sign.public_key", Category: "Signing", Label: "Minisign Public Key", Desc: "Public key string embedded in verification checks", Kind: "text", Value: s.Global.Sign.PublicKey},
 	}
-	if s.Project == nil {
-		return
+	if s.Project != nil {
+		p := s.Project
+		s.Fields = append(s.Fields,
+			Field{Key: "project.adapter", Category: "Project", Label: "Build Adapter", Desc: "Language/build adapter used to compile this project", Kind: "choice", Value: p.Build.Adapter, Options: []string{"go", "rust", "node", "python", "shell", "generic"}},
+			Field{Key: "project.asset", Category: "Project", Label: "Asset Packaging Mode", Desc: "Bundle all binaries together or publish one archive per binary", Kind: "choice", Value: p.Build.Asset, Options: []string{"", "bundle", "per-bin"}},
+			Field{Key: "project.targets", Category: "Project", Label: "Project Targets", Desc: "Override global OS/arch build matrix for this repo", Kind: "text", Value: strings.Join(p.Build.Targets, ",")},
+			Field{Key: "project.bins", Category: "Project", Label: "Binary Entries", Desc: "Comma-separated bin=pkg pairs to compile", Kind: "text", Value: strings.Join(p.Build.Bins, ",")},
+			Field{Key: "project.command", Category: "Project", Label: "Custom Build Command", Desc: "Overrides adapter with a custom shell command (generic mode)", Kind: "text", Value: p.Build.Command},
+			Field{Key: "project.payload", Category: "Project", Label: "Extra Payload Files", Desc: "Additional files or directories included in release archives", Kind: "text", Value: strings.Join(p.Payload.Files, ",")},
+			Field{Key: "project.sign.key", Category: "Project", Label: "Project Signing Key", Desc: "Override the global minisign key for this project only", Kind: "text", Value: p.Sign.Key},
+			// Packaging ([package] section in ship.toml)
+			Field{Key: "package.formats", Category: "Packaging", Label: "Package Formats", Desc: "Choose installable formats to build beside the tarball", Kind: "multiselect", Value: strings.Join(p.Package.EffectiveFormats(), ",")},
+			Field{Key: "package.maintainer", Category: "Packaging", Label: "Maintainer", Desc: "Package maintainer name and email (Name <you@example.com>)", Kind: "text", Value: p.Package.Maintainer},
+			Field{Key: "package.description", Category: "Packaging", Label: "Description", Desc: "One-line summary shown in deb, rpm, and xbps metadata", Kind: "text", Value: p.Package.Description},
+			Field{Key: "package.license", Category: "Packaging", Label: "License", Desc: licenseDesc(s.DetectedLicense), Kind: "select", Value: p.Package.License},
+			Field{Key: "package.homepage", Category: "Packaging", Label: "Homepage", Desc: "Project URL embedded in package metadata", Kind: "text", Value: p.Package.Homepage},
+		)
 	}
-	p := s.Project
+	// Projects (fleet management CLI commands)
 	s.Fields = append(s.Fields,
-		Field{Key: "project.adapter", Label: "project adapter", Kind: "choice", Value: p.Build.Adapter, Options: []string{"go", "rust", "node", "python", "shell", "generic"}},
-		Field{Key: "project.asset", Label: "project asset mode", Kind: "choice", Value: p.Build.Asset, Options: []string{"", "bundle", "per-bin"}},
-		Field{Key: "project.targets", Label: "project targets", Kind: "text", Value: strings.Join(p.Build.Targets, ",")},
-		Field{Key: "project.bins", Label: "project bins", Kind: "text", Value: strings.Join(p.Build.Bins, ",")},
-		Field{Key: "project.payload", Label: "project payload", Kind: "text", Value: strings.Join(p.Payload.Files, ",")},
-		Field{Key: "project.sign.key", Label: "project sign key", Kind: "text", Value: p.Sign.Key},
+		Field{Key: "op.add", Category: "Projects", Label: "Add Project", Desc: "Register a local git repository in ship's fleet (ship add)", Kind: "action", Value: "Run"},
+		Field{Key: "op.scan", Category: "Projects", Label: "Scan Directory", Desc: "Discover and register all git repos under a folder (ship scan --add)", Kind: "action", Value: "Run"},
+		Field{Key: "op.init", Category: "Projects", Label: "Initialize ship.toml", Desc: "Generate a ship.toml config file in the project directory (ship init)", Kind: "action", Value: "Run"},
+		Field{Key: "op.refresh", Category: "Projects", Label: "Refresh Fleet", Desc: "Re-scan registered projects, tags, and dirty state (ship ls)", Kind: "action", Value: "Run"},
+	)
+	// Release operations
+	s.Fields = append(s.Fields,
+		Field{Key: "op.release", Category: "Release", Label: "Start Release", Desc: "Configure bump, tag, targets, draft, or dry-run and ship (ship release)", Kind: "action", Value: "Open"},
+		Field{Key: "op.attach", Category: "Release", Label: "Attach Packages to Release", Desc: "Build & sign extra formats for an existing release (ship attach)", Kind: "action", Value: "Open"},
+		Field{Key: "op.verify", Category: "Release", Label: "Verify Latest Release", Desc: "Download assets and verify minisign signature & checksums (ship verify)", Kind: "action", Value: "Run"},
+		Field{Key: "op.version", Category: "Release", Label: "Set Version", Desc: "Rewrite version strings across all configured source files (ship version set)", Kind: "action", Value: "Open"},
+		Field{Key: "op.history", Category: "Release", Label: "Release History", Desc: "View past releases recorded in state/history.jsonl (ship log)", Kind: "action", Value: "Open"},
+	)
+	// Doctor
+	s.Fields = append(s.Fields,
+		Field{Key: "op.doctor", Category: "Doctor", Label: "Run Environment Checks", Desc: "Inspect Go, Rust, gh auth, minisign, git, and keys (ship doctor)", Kind: "action", Value: "Open"},
 	)
 }
 
@@ -384,10 +871,36 @@ func (s *Settings) Apply(f Field) error {
 		s.Project.Build.Targets = splitList(f.Value)
 	case "project.bins":
 		s.Project.Build.Bins = splitList(f.Value)
+	case "project.command":
+		s.Project.Build.Command = f.Value
 	case "project.payload":
 		s.Project.Payload.Files = splitList(f.Value)
 	case "project.sign.key":
 		s.Project.Sign.Key = f.Value
+	case "package.formats":
+		formats := splitList(f.Value)
+		hasTar := false
+		for _, fm := range formats {
+			switch fm {
+			case "tar.gz":
+				hasTar = true
+			case "deb", "rpm", "xbps":
+			default:
+				return fmt.Errorf("unknown package format %q (use tar.gz, deb, rpm, xbps)", fm)
+			}
+		}
+		if !hasTar {
+			formats = append([]string{"tar.gz"}, formats...)
+		}
+		s.Project.Package.Formats = formats
+	case "package.maintainer":
+		s.Project.Package.Maintainer = f.Value
+	case "package.description":
+		s.Project.Package.Description = f.Value
+	case "package.license":
+		s.Project.Package.License = f.Value
+	case "package.homepage":
+		s.Project.Package.Homepage = f.Value
 	}
 	return nil
 }
@@ -403,16 +916,23 @@ type Model struct {
 	Filter    string
 	Filtering bool
 	Screen    Screen
-	Detail    []string
-	Log       []string
-	LogScroll int
-	Job       *Job
-	Form      *Form
-	Run       *RunView
-	Settings  *Settings
-	Doctor    []doctor.Check
-	Status    string
-	Quit      bool
+	Detail       []string
+	Log          []string
+	LogTimes     []string
+	LogScroll    int
+	Job          *Job
+	Form         *Form
+	Run          *RunView
+	Settings     *Settings
+	Doctor       []doctor.Check
+	History      []history.Entry
+	Status       string
+	ShowProjects bool
+	ShowThemes   bool
+	ThemeIdx     int
+	ThemePrev    int
+	AnimFrame    int
+	Quit         bool
 }
 
 const maxLogLines = 2000
@@ -458,11 +978,35 @@ func (m *Model) clampSelected() {
 }
 
 func (m *Model) appendLog(line string) {
-	m.Log = append(m.Log, line)
+	now := time.Now().Format("15:04:05")
+	line = strings.ReplaceAll(line, "\r\n", "\n")
+	line = strings.ReplaceAll(line, "\r", "\n")
+	for _, part := range strings.Split(line, "\n") {
+		part = strings.TrimRight(part, " \t")
+		if part == "" {
+			continue
+		}
+		m.Log = append(m.Log, part)
+		m.LogTimes = append(m.LogTimes, now)
+	}
 	if len(m.Log) > maxLogLines {
 		m.Log = m.Log[len(m.Log)-maxLogLines:]
 	}
+	if len(m.LogTimes) > maxLogLines {
+		m.LogTimes = m.LogTimes[len(m.LogTimes)-maxLogLines:]
+	}
 	m.LogScroll = len(m.Log)
+}
+
+func firstLine(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	for _, part := range strings.Split(s, "\n") {
+		if t := strings.TrimSpace(part); t != "" {
+			return t
+		}
+	}
+	return ""
 }
 
 // Update applies a message and returns the effects to run.
@@ -497,7 +1041,35 @@ func (m Model) Update(msg Msg) (Model, []Effect) {
 			return m, nil
 		}
 		m.Settings = NewSettings(msg.Global, msg.Project, msg.Path)
+		m.Settings.DetectedLicense = msg.DetectedLicense
+		m.Settings.rebuild()
 		m.Screen = ScreenSettings
+		return m, nil
+	case StatusMsg:
+		m.Status = msg.Text
+		m.appendLog(msg.Text)
+		if !msg.Err && msg.Text == "settings saved" && m.Settings != nil {
+			m.Settings.Dirty = false
+		}
+		if msg.Refresh {
+			return m, []Effect{Refresh{}}
+		}
+		return m, nil
+	case HistoryMsg:
+		if msg.Err != nil {
+			m.Status = "history failed: " + msg.Err.Error()
+			return m, nil
+		}
+		m.History = msg.Entries
+		m.Screen = ScreenHistory
+		return m, nil
+	case AnimTickMsg:
+		if m.Job != nil && m.Job.Running {
+			m.AnimFrame++
+			if m.Run != nil {
+				m.Run.TickProgress(time.Time(msg))
+			}
+		}
 		return m, nil
 	case TickMsg:
 		if m.Job != nil && m.Job.Running {
@@ -567,20 +1139,92 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 			return m, []Effect{RefreshDoctor{}}
 		}
 		return m, nil
+	case ScreenHistory:
+		switch {
+		case k.Type == KeyEsc:
+			m.Screen = ScreenDashboard
+		case k.Type == KeyRune && k.Rune == 'r':
+			return m, []Effect{OpenHistory{}}
+		case k.Type == KeyRune && k.Rune == 'q':
+			m.Quit = true
+		}
+		return m, nil
 	case ScreenSettings:
 		return m.updateSettings(k)
 	}
 
+	if m.ShowThemes {
+		switch {
+		case k.Type == KeyEsc || (k.Type == KeyRune && k.Rune == 'q') || (k.Type == KeyRune && k.Rune == 't'):
+			m.ThemeIdx = m.ThemePrev
+			m.ShowThemes = false
+			m.Status = "theme unchanged: " + m.theme().Name
+		case k.Type == KeyEnter:
+			m.ShowThemes = false
+			saveTheme(m.theme().ID)
+			m.Status = "theme set: " + m.theme().Name
+		case k.Type == KeyDown || (k.Type == KeyRune && k.Rune == 'j'):
+			if m.ThemeIdx < len(AvailableThemes)-1 {
+				m.ThemeIdx++
+			} else {
+				m.ThemeIdx = 0
+			}
+		case k.Type == KeyUp || (k.Type == KeyRune && k.Rune == 'k'):
+			if m.ThemeIdx > 0 {
+				m.ThemeIdx--
+			} else {
+				m.ThemeIdx = len(AvailableThemes) - 1
+			}
+		}
+		return m, nil
+	}
+	if m.ShowProjects {
+		switch {
+		case k.Type == KeyEsc || (k.Type == KeyRune && k.Rune == 'p') || k.Type == KeyTab:
+			m.ShowProjects = false
+		case k.Type == KeyEnter:
+			m.ShowProjects = false
+			m.clampSelected()
+			return m, []Effect{Refresh{}}
+		case k.Type == KeyDown || (k.Type == KeyRune && k.Rune == 'j'):
+			m.Selected++
+			m.clampSelected()
+		case k.Type == KeyUp || (k.Type == KeyRune && k.Rune == 'k'):
+			m.Selected--
+			m.clampSelected()
+		case k.Type == KeyRune && k.Rune == 'g':
+			m.Selected = 0
+		case k.Type == KeyRune && k.Rune == 'G':
+			m.Selected = len(m.FilteredProjects()) - 1
+			m.clampSelected()
+		case k.Type == KeyRune && k.Rune == '/':
+			m.Filtering = true
+		case k.Type == KeyRune && k.Rune == 'q':
+			m.ShowProjects = false
+		}
+		return m, nil
+	}
 	busy := m.Job != nil && m.Job.Running
 	switch {
 	case k.Type == KeyDown || (k.Type == KeyRune && k.Rune == 'j'):
 		m.Selected++
+		m.clampSelected()
+		return m, []Effect{Refresh{}}
 	case k.Type == KeyUp || (k.Type == KeyRune && k.Rune == 'k'):
 		m.Selected--
+		m.clampSelected()
+		return m, []Effect{Refresh{}}
 	case k.Type == KeyRune && k.Rune == 'g':
 		m.Selected = 0
 	case k.Type == KeyRune && k.Rune == 'G':
 		m.Selected = len(m.FilteredProjects()) - 1
+	case k.Type == KeyRune && (k.Rune == 'p' || false), k.Type == KeyTab:
+		m.ShowProjects = true
+		return m, nil
+	case k.Type == KeyRune && k.Rune == 't':
+		m.ThemePrev = m.ThemeIdx
+		m.ShowThemes = true
+		return m, nil
 	case k.Type == KeyRune && k.Rune == '/':
 		m.Filtering = true
 	case k.Type == KeyRune && k.Rune == 'r':
@@ -588,11 +1232,22 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 			if busy {
 				m.Status = "job running: wait for it to finish"
 			} else {
+				m.Status = ""
 				m.Form = newReleaseForm(row)
+			}
+		}
+	case k.Type == KeyRune && k.Rune == 'a':
+		if row, ok := m.SelectedProject(); ok {
+			if busy {
+				m.Status = "job running: wait for it to finish"
+			} else {
+				m.Status = ""
+				m.Form = newAttachForm(row, nil)
 			}
 		}
 	case k.Type == KeyRune && k.Rune == 'V':
 		if row, ok := m.SelectedProject(); ok {
+			m.Status = ""
 			m.Form = newVersionForm(row)
 		}
 	case k.Type == KeyRune && k.Rune == 'v':
@@ -605,6 +1260,7 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 			}
 		}
 	case k.Type == KeyRune && k.Rune == 's':
+		m.Status = ""
 		path := ""
 		if row, ok := m.SelectedProject(); ok {
 			path = row.Path
@@ -613,6 +1269,8 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 	case k.Type == KeyRune && k.Rune == 'd':
 		m.Screen = ScreenDoctor
 		return m, []Effect{RefreshDoctor{}}
+	case k.Type == KeyRune && k.Rune == 'H':
+		return m, []Effect{OpenHistory{}}
 	case k.Type == KeyRune && k.Rune == 'l':
 		m.Screen = ScreenLog
 		m.LogScroll = len(m.Log)
@@ -636,6 +1294,43 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 
 func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 	f := m.Form
+	if f.FileBrowser != nil {
+		fb := f.FileBrowser
+		switch {
+		case k.Type == KeyEsc:
+			f.FileBrowser = nil
+			m.Status = "file selection cancelled"
+		case k.Type == KeyDown || (k.Type == KeyRune && k.Rune == 'j'):
+			if fb.Cursor < len(fb.Entries)-1 {
+				fb.Cursor++
+			}
+		case k.Type == KeyUp || (k.Type == KeyRune && k.Rune == 'k'):
+			if fb.Cursor > 0 {
+				fb.Cursor--
+			}
+		case k.Type == KeyLeft || k.Type == KeyBackspace || (k.Type == KeyRune && k.Rune == 'h'):
+			parent := filepath.Dir(fb.Dir)
+			if parent != fb.Dir {
+				fb.Load(parent)
+			}
+		case k.Type == KeyEnter || k.Type == KeyRight || (k.Type == KeyRune && k.Rune == 'l'):
+			if fb.Cursor >= 0 && fb.Cursor < len(fb.Entries) {
+				ent := fb.Entries[fb.Cursor]
+				if ent.IsDir {
+					fb.Load(ent.Path)
+				} else if k.Type == KeyEnter {
+					for i := range f.Fields {
+						if f.Fields[i].Key == fb.FieldKey {
+							f.Fields[i].Value = ent.Path
+						}
+					}
+					f.FileBrowser = nil
+					m.Status = "selected " + ent.Name
+				}
+			}
+		}
+		return m, nil
+	}
 	if f.Editing {
 		switch {
 		case k.Type == KeyEsc:
@@ -663,14 +1358,91 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 	case k.Type == KeyEsc:
 		m.Form = nil
 	case k.Type == KeyRune && k.Rune == 'R':
+		switch f.Action {
+		case "add":
+			var path, name, forge string
+			for _, fl := range f.Fields {
+				switch fl.Key {
+				case "path":
+					path = strings.TrimSpace(fl.Value)
+				case "name":
+					name = strings.TrimSpace(fl.Value)
+				case "forge":
+					forge = strings.TrimSpace(fl.Value)
+				}
+			}
+			if path == "" {
+				path = "."
+			}
+			m.Form = nil
+			m.Status = "adding project: " + path
+			return m, []Effect{AddProject{Path: path, Name: name, Forge: forge}}
+		case "scan":
+			root := strings.TrimSpace(f.Fields[0].Value)
+			if root == "" {
+				root = "."
+			}
+			m.Form = nil
+			m.Status = "scanning: " + root
+			return m, []Effect{ScanDir{Root: root}}
+		case "init":
+			var path, lang string
+			for _, fl := range f.Fields {
+				switch fl.Key {
+				case "path":
+					path = strings.TrimSpace(fl.Value)
+				case "lang":
+					lang = strings.TrimSpace(fl.Value)
+				}
+			}
+			m.Form = nil
+			m.Status = "initializing ship.toml: " + path
+			return m, []Effect{InitProject{Path: path, Lang: lang}}
+		}
 		spec := f.Spec()
 		if f.Action == "version" {
 			spec = JobSpec{Kind: "version", Project: f.Project, Path: f.Path, Tag: f.Fields[0].Value}
 		}
+		if f.Action == "attach" {
+			spec = JobSpec{Kind: "attach", Project: f.Project, Path: f.Path}
+			for _, fl := range f.Fields {
+				switch fl.Key {
+				case "tag":
+					spec.Tag = strings.TrimSpace(fl.Value)
+				case "formats":
+					spec.Formats = strings.TrimSpace(fl.Value)
+				case "dry-run":
+					spec.DryRun = fl.Bool
+				}
+			}
+		}
 		m.Form = nil
 		m.Job = &Job{Kind: spec.Kind, Project: spec.Project, Running: true, Started: time.Now()}
 		if spec.Kind == "release" {
-			m.Run = NewRunView(spec.Project, spec.Tag, splitList(spec.Targets), m.Detail)
+			tag := spec.Tag
+			prevTag := ""
+			branch, adapterName, signKey, forge := "", "", "", ""
+			if row, ok := m.SelectedProject(); ok && row.Name == spec.Project {
+				prevTag = row.Latest
+				forge = row.Forge
+				if tag == "" {
+					tag = row.NextTag
+				}
+			}
+			if m.Run != nil {
+				branch = m.Run.Branch
+				adapterName = m.Run.Adapter
+				signKey = m.Run.SignKey
+			}
+			m.Run = NewRunView(spec.Project, tag, splitList(spec.Targets), m.Detail)
+			m.Run.PrevTag = prevTag
+			m.Run.Bump = spec.Bump
+			m.Run.DryRun = spec.DryRun
+			m.Run.Branch = branch
+			m.Run.Adapter = adapterName
+			m.Run.SignKey = signKey
+			m.Run.Forge = forge
+			m.Run.Started = time.Now()
 		}
 		return m, []Effect{StartJob{Spec: spec}}
 	case k.Type == KeyEnter || k.Type == KeyRune && k.Rune == ' ':
@@ -689,9 +1461,24 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 			if k.Type == KeyEnter {
 				f.Editing = true
 			}
+		case "readonly":
+			m.Status = fl.Label + " is configured in Preferences (press Esc, then s)"
+		case "file":
+			startDir := f.Path
+			if fl.Value != "" {
+				startDir = filepath.Dir(fl.Value)
+			}
+			f.FileBrowser = NewFileBrowser(fl.Key, startDir)
 		}
 	}
 	return m, nil
+}
+
+func licenseDesc(detected string) string {
+	if detected != "" {
+		return fmt.Sprintf("SPDX identifier for rpm/xbps metadata (repo LICENSE detected: %s)", detected)
+	}
+	return "SPDX identifier for rpm/xbps metadata (no LICENSE file found in repo)"
 }
 
 func (m Model) updateSettings(k KeyMsg) (Model, []Effect) {
@@ -699,49 +1486,160 @@ func (m Model) updateSettings(k KeyMsg) (Model, []Effect) {
 	if s == nil {
 		return m, nil
 	}
-	if s.Editing {
-		fl := &s.Fields[s.Selected]
+	if s.Picker != nil {
+		pk := s.Picker
 		switch {
 		case k.Type == KeyEsc:
-			s.Editing = false
-			s.rebuild()
+			s.Picker = nil
+			m.Status = "cancelled"
+		case k.Type == KeyDown || (k.Type == KeyRune && k.Rune == 'j'):
+			if pk.Cursor < len(pk.Options)-1 {
+				pk.Cursor++
+			}
+		case k.Type == KeyUp || (k.Type == KeyRune && k.Rune == 'k'):
+			if pk.Cursor > 0 {
+				pk.Cursor--
+			}
+		case k.Type == KeyRune && k.Rune == ' ':
+			if pk.Multi {
+				if pk.Options[pk.Cursor].Locked {
+					m.Status = pk.Options[pk.Cursor].Value + " is required for the updater contract"
+				} else {
+					pk.Options[pk.Cursor].Selected = !pk.Options[pk.Cursor].Selected
+				}
+			} else {
+				for i := range pk.Options {
+					pk.Options[i].Selected = i == pk.Cursor
+				}
+			}
 		case k.Type == KeyEnter:
-			if err := s.Apply(*fl); err != nil {
+			var val string
+			if pk.Multi {
+				var chosen []string
+				for _, opt := range pk.Options {
+					if opt.Selected {
+						chosen = append(chosen, opt.Value)
+					}
+				}
+				val = strings.Join(chosen, ",")
+			} else {
+				val = pk.Options[pk.Cursor].Value
+			}
+			if err := s.Apply(Field{Key: pk.FieldKey, Value: val}); err != nil {
 				m.Status = err.Error()
 			} else {
-				m.Status = "updated " + fl.Key
+				s.Dirty = true
+				m.Status = "updated " + pk.FieldKey + " (press w to save)"
 			}
-			s.Editing = false
+			s.Picker = nil
 			s.rebuild()
-		case k.Type == KeyBackspace:
-			if r := []rune(fl.Value); len(r) > 0 {
-				fl.Value = string(r[:len(r)-1])
-			}
-		case k.Type == KeyRune:
-			fl.Value += string(k.Rune)
 		}
 		return m, nil
 	}
+	catFields := s.CategoryFields()
+	if s.Editing {
+		switch {
+		case k.Type == KeyEsc:
+			s.Editing = false
+			s.EditBuf = ""
+			m.Status = "edit cancelled"
+		case k.Type == KeyEnter:
+			if s.Selected >= 0 && s.Selected < len(catFields) {
+				fl := catFields[s.Selected]
+				fl.Value = s.EditBuf
+				if err := s.Apply(fl); err != nil {
+					m.Status = err.Error()
+				} else {
+					s.Dirty = true
+					m.Status = "updated " + fl.Label + " (press w to save)"
+				}
+				s.rebuild()
+			}
+			s.Editing = false
+			s.EditBuf = ""
+		case k.Type == KeyBackspace:
+			if r := []rune(s.EditBuf); len(r) > 0 {
+				s.EditBuf = string(r[:len(r)-1])
+			}
+		case k.Type == KeyRune:
+			s.EditBuf += string(k.Rune)
+		}
+		return m, nil
+	}
+
+	switch {
+	case k.Type == KeyTab:
+		s.FocusRight = !s.FocusRight
+		return m, nil
+	case k.Type == KeyLeft || (k.Type == KeyRune && k.Rune == 'h'):
+		s.FocusRight = false
+		return m, nil
+	case k.Type == KeyRight || (k.Type == KeyRune && k.Rune == 'l'):
+		s.FocusRight = true
+		return m, nil
+	case k.Type == KeyRune && k.Rune == 'w':
+		return m, []Effect{SaveSettings{Global: s.Global, Project: s.Project, Path: s.Path}}
+	case k.Type == KeyEsc:
+		if s.FocusRight {
+			s.FocusRight = false
+		} else {
+			m.Screen = ScreenDashboard
+			m.Settings = nil
+		}
+		return m, nil
+	}
+
+	// Sidebar category navigation
+	if !s.FocusRight {
+		switch {
+		case k.Type == KeyDown || (k.Type == KeyRune && k.Rune == 'j'):
+			if s.Category < len(settingsCategories)-1 {
+				s.Category++
+				s.Selected = 0
+			}
+		case k.Type == KeyUp || (k.Type == KeyRune && k.Rune == 'k'):
+			if s.Category > 0 {
+				s.Category--
+				s.Selected = 0
+			}
+		case k.Type == KeyEnter:
+			s.FocusRight = true
+		case k.Type == KeyRune && k.Rune == 'q':
+			m.Screen = ScreenDashboard
+			m.Settings = nil
+		}
+		return m, nil
+	}
+
+	// Right pane field navigation & activation
+	if len(catFields) == 0 {
+		return m, nil
+	}
+	if s.Selected >= len(catFields) {
+		s.Selected = len(catFields) - 1
+	}
 	switch {
 	case k.Type == KeyDown || (k.Type == KeyRune && k.Rune == 'j'):
-		if s.Selected < len(s.Fields)-1 {
+		if s.Selected < len(catFields)-1 {
 			s.Selected++
 		}
 	case k.Type == KeyUp || (k.Type == KeyRune && k.Rune == 'k'):
 		if s.Selected > 0 {
 			s.Selected--
 		}
-	case k.Type == KeyEsc:
+	case k.Type == KeyRune && k.Rune == 'q':
 		m.Screen = ScreenDashboard
 		m.Settings = nil
-	case k.Type == KeyRune && k.Rune == 'w':
-		return m, []Effect{SaveSettings{Global: s.Global, Project: s.Project, Path: s.Path}}
 	case k.Type == KeyEnter || (k.Type == KeyRune && k.Rune == ' '):
-		fl := &s.Fields[s.Selected]
+		fl := catFields[s.Selected]
 		switch fl.Kind {
 		case "toggle":
 			fl.Bool = !fl.Bool
-			s.Apply(*fl)
+			if err := s.Apply(fl); err == nil {
+				s.Dirty = true
+				m.Status = "updated " + fl.Label + " (press w to save)"
+			}
+			s.rebuild()
 		case "choice":
 			for i, o := range fl.Options {
 				if o == fl.Value {
@@ -749,10 +1647,89 @@ func (m Model) updateSettings(k KeyMsg) (Model, []Effect) {
 					break
 				}
 			}
-			s.Apply(*fl)
+			if err := s.Apply(fl); err == nil {
+				s.Dirty = true
+				m.Status = "updated " + fl.Label + " (press w to save)"
+			}
+			s.rebuild()
 		case "text":
 			s.Editing = true
+			s.EditBuf = fl.Value
+		case "multiselect":
+			if fl.Key == "package.formats" && s.Project != nil {
+				s.Picker = newFormatsPicker(s.Project.Package.EffectiveFormats())
+			}
+		case "select":
+			if fl.Key == "package.license" && s.Project != nil {
+				s.Picker = newLicensePicker(s.Project.Package.License, s.DetectedLicense)
+			}
+		case "action":
+			return m.runSettingsAction(fl.Key)
 		}
+	}
+	return m, nil
+}
+
+func (m Model) runSettingsAction(key string) (Model, []Effect) {
+	switch key {
+	case "op.add":
+		m.Form = newAddProjectForm()
+		return m, nil
+	case "op.scan":
+		m.Form = newScanForm()
+		return m, nil
+	case "op.init":
+		path := ""
+		if row, ok := m.SelectedProject(); ok {
+			path = row.Path
+		} else if m.Settings != nil {
+			path = m.Settings.Path
+		}
+		m.Form = newInitForm(path)
+		return m, nil
+	case "op.release":
+		if row, ok := m.SelectedProject(); ok {
+			m.Screen = ScreenDashboard
+			m.Form = newReleaseForm(row)
+			return m, nil
+		}
+		m.Status = "no project selected"
+	case "op.attach":
+		if row, ok := m.SelectedProject(); ok {
+			var formats []string
+			if m.Settings != nil && m.Settings.Project != nil {
+				formats = m.Settings.Project.Package.EffectiveFormats()
+			}
+			m.Screen = ScreenDashboard
+			m.Form = newAttachForm(row, formats)
+			return m, nil
+		}
+		m.Status = "no project selected"
+	case "op.verify":
+		if row, ok := m.SelectedProject(); ok {
+			if m.Job != nil && m.Job.Running {
+				m.Status = "job running: wait for it to finish"
+				return m, nil
+			}
+			m.Screen = ScreenDashboard
+			m.Job = &Job{Kind: "verify", Project: row.Name, Running: true, Started: time.Now()}
+			return m, []Effect{StartJob{Spec: JobSpec{Kind: "verify", Project: row.Name, Path: row.Path, Tag: row.Latest}}}
+		}
+		m.Status = "no project selected"
+	case "op.version":
+		if row, ok := m.SelectedProject(); ok {
+			m.Form = newVersionForm(row)
+			return m, nil
+		}
+		m.Status = "no project selected"
+	case "op.history":
+		return m, []Effect{OpenHistory{}}
+	case "op.doctor":
+		m.Screen = ScreenDoctor
+		return m, []Effect{RefreshDoctor{}}
+	case "op.refresh":
+		m.Status = "refreshing fleet..."
+		return m, []Effect{Refresh{}}
 	}
 	return m, nil
 }
@@ -779,9 +1756,12 @@ func (m Model) updateJob(msg JobEventMsg) (Model, []Effect) {
 		if m.Run != nil {
 			m.Run.Done = true
 			m.Run.Err = msg.Err
+			m.Run.Finished = time.Now()
 		}
 		if msg.Err != nil {
-			m.Status = m.Job.Kind + " failed: " + msg.Err.Error()
+			errText := msg.Err.Error()
+			m.appendLog(m.Job.Kind + " failed: " + errText)
+			m.Status = m.Job.Kind + " failed: " + firstLine(errText)
 		} else {
 			m.Status = m.Job.Kind + " finished: " + m.Job.Project
 		}

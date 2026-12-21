@@ -381,14 +381,16 @@ func TestSettingsScreen(t *testing.T) {
 	if !m.Settings.Editing {
 		t.Fatal("not editing")
 	}
+	m, _ = m.Update(KeyMsg{Type: KeyBackspace})
 	for _, r := range "8" {
 		m, _ = m.Update(key(r))
 	}
-	// clear "4" first
-	m.Settings.Fields[idx].Value = "8"
 	m, _ = m.Update(KeyMsg{Type: KeyEnter})
 	if m.Settings.Global.Build.Concurrency != 8 {
 		t.Fatalf("global = %+v", m.Settings.Global)
+	}
+	if !m.Settings.Dirty {
+		t.Fatal("expected Dirty true after edit")
 	}
 	m, effects := m.Update(key('w'))
 	if len(effects) != 1 {
@@ -397,6 +399,10 @@ func TestSettingsScreen(t *testing.T) {
 	save, ok := effects[0].(SaveSettings)
 	if !ok || save.Global.Build.Concurrency != 8 {
 		t.Fatalf("effect = %+v", effects[0])
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEsc})
+	if m.Settings.FocusRight {
+		t.Fatal("first esc should move focus to sidebar")
 	}
 	m, _ = m.Update(KeyMsg{Type: KeyEsc})
 	if m.Screen != ScreenDashboard {

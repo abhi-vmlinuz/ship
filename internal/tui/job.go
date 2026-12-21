@@ -20,7 +20,8 @@ func RunJob(ctx context.Context, spec JobSpec, out chan<- Msg) {
 	case "release":
 		_, err = release.Run(ctx, release.Options{
 			Dir: spec.Path, Tag: spec.Tag, Bump: spec.Bump, Targets: spec.Targets,
-			Draft: spec.Draft, DryRun: spec.DryRun, NotesFile: spec.NotesFile,
+			Formats: splitList(spec.Formats),
+			Draft:   spec.Draft, DryRun: spec.DryRun, NotesFile: spec.NotesFile,
 			Resume: spec.Resume, PublishOnly: spec.PublishOnly, NoCommit: spec.NoCommit,
 			Log: w,
 		})
@@ -29,6 +30,18 @@ func RunJob(ctx context.Context, spec JobSpec, out chan<- Msg) {
 		summary, err = release.Verify(ctx, release.VerifyOptions{Dir: spec.Path, Tag: spec.Tag, Log: w})
 		if summary != "" {
 			out <- JobEventMsg{Kind: "log", Line: summary}
+		}
+	case "attach":
+		var tag string
+		tag, err = release.Attach(ctx, release.AttachOptions{
+			Dir:     spec.Path,
+			Tag:     spec.Tag,
+			Formats: splitList(spec.Formats),
+			DryRun:  spec.DryRun,
+			Log:     w,
+		})
+		if err == nil && tag != "" {
+			out <- JobEventMsg{Kind: "log", Line: "attached packages to " + tag}
 		}
 	case "version":
 		err = runVersionJob(spec, w)

@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -14,6 +16,8 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
+	"github.com/abhi-vmlinuz/ship/internal/history"
+	"github.com/abhi-vmlinuz/ship/internal/project"
 )
 
 // Options configure an interactive run.
@@ -27,17 +31,26 @@ const (
 	enterAltScreen = "\x1b[?1049h\x1b[?25l"
 	exitAltScreen  = "\x1b[?25h\x1b[?1049l"
 	homeCursor     = "\x1b[H"
+	clearScreen    = "\x1b[2J"
+	clearEOL       = "\x1b[K"
 	clearBelow     = "\x1b[J"
 )
 
 // frame wraps a rendered view in cursor control. Raw mode disables the
 // kernel's newline translation, so every line break must be an explicit CRLF.
+// Appending clearEOL to every line prevents stale characters from shorter lines
+// bleeding through from previous screens (e.g. dashboard -> log/settings).
 func frame(m Model) string {
-	body := strings.ReplaceAll(m.View(), "\n", "\r\n")
+	lines := strings.Split(m.View(), "\n")
+	for i, l := range lines {
+		lines[i] = l + clearEOL
+	}
+	body := strings.Join(lines, "\r\n")
+	base := m.baseSGR()
 	if m.NoColor {
 		return homeCursor + body + clearBelow
 	}
-	return homeCursor + sgrBase + body + clearBelow + "\x1b[0m"
+	return homeCursor + base + body + clearBelow + "\x1b[0m"
 }
 
 // Run starts the interactive UI and blocks until it exits.
@@ -77,11 +90,20 @@ func Run(opts Options) int {
 	m := New()
 	m.Version = opts.Version
 	m.NoColor = os.Getenv("NO_COLOR") != ""
+	m.ThemeIdx = loadSavedTheme()
 	m, effects := m.Update(TickMsg(time.Now()))
 
+	prevScreen := m.Screen
+	prevModal := m.Form != nil || m.ShowProjects || m.ShowThemes
 	render := func() {
 		if w, h, err := term.GetSize(fd); err == nil {
 			m.Width, m.Height = w, h
+		}
+		curModal := m.Form != nil || m.ShowProjects || m.ShowThemes
+		if m.Screen != prevScreen || curModal != prevModal {
+			fmt.Fprint(out, clearScreen)
+			prevScreen = m.Screen
+			prevModal = curModal
 		}
 		fmt.Fprint(out, frame(m))
 	}
@@ -90,6 +112,8 @@ func Run(opts Options) int {
 
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
+	animTicker := time.NewTicker(200 * time.Millisecond)
+	defer animTicker.Stop()
 	for {
 		select {
 		case msg := <-keys:
@@ -103,6 +127,12 @@ func Run(opts Options) int {
 			m, effects = m.Update(msg)
 			execEffects(m, effects, events, &cancel)
 			render()
+		case now := <-animTicker.C:
+			if m.Job != nil && m.Job.Running {
+				m, effects = m.Update(AnimTickMsg(now))
+				execEffects(m, effects, events, &cancel)
+				render()
+			}
 		case <-ticker.C:
 			m, effects = m.Update(TickMsg(time.Now()))
 			execEffects(m, effects, events, &cancel)
@@ -137,6 +167,7 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 			go func(path string) {
 				g, err := config.LoadGlobal()
 				var p *config.Project
+				detected := ""
 				if path != "" {
 					proj, perr := config.LoadProject(path)
 					if perr != nil {
@@ -144,23 +175,81 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 					} else {
 						p = &proj
 					}
+					detected = detectRepoLicense(path)
 				}
-				events <- SettingsMsg{Global: g, Project: p, Path: path, Err: err}
+				events <- SettingsMsg{Global: g, Project: p, Path: path, DetectedLicense: detected, Err: err}
 			}(e.Path)
 		case SaveSettings:
 			go func(e SaveSettings) {
 				if err := config.SaveGlobal(e.Global); err != nil {
-					events <- JobEventMsg{Kind: "log", Line: "save failed: " + err.Error()}
+					events <- StatusMsg{Text: "save failed: " + err.Error(), Err: true}
 					return
 				}
 				if e.Project != nil && e.Path != "" {
 					if err := config.SaveProject(e.Path, *e.Project); err != nil {
-						events <- JobEventMsg{Kind: "log", Line: "save failed: " + err.Error()}
+						events <- StatusMsg{Text: "save failed: " + err.Error(), Err: true}
 						return
 					}
 				}
-				events <- JobEventMsg{Kind: "log", Line: "settings saved"}
+				events <- StatusMsg{Text: "settings saved"}
 			}(e)
+		case OpenHistory:
+			go func() {
+				entries, err := history.Read(filepath.Join(config.StateDir(), "history.jsonl"), 50)
+				events <- HistoryMsg{Entries: entries, Err: err}
+			}()
+		case AddProject:
+			go func(path, name, forge string) {
+				abs, err := filepath.Abs(path)
+				if err != nil {
+					events <- StatusMsg{Text: "add failed: " + err.Error(), Err: true}
+					return
+				}
+				p, _, err := project.Add(abs, name, forge)
+				if err != nil {
+					events <- StatusMsg{Text: "add failed: " + err.Error(), Err: true}
+					return
+				}
+				events <- StatusMsg{Text: fmt.Sprintf("added %s (%s)", p.Name, p.Build.Adapter), Refresh: true}
+			}(e.Path, e.Name, e.Forge)
+		case ScanDir:
+			go func(root string) {
+				absRoot, err := filepath.Abs(root)
+				if err != nil {
+					events <- StatusMsg{Text: "scan failed: " + err.Error(), Err: true}
+					return
+				}
+				added := 0
+				skipped := 0
+				_ = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, err error) error {
+					if err != nil {
+						return nil
+					}
+					if d.IsDir() && d.Name() == ".git" {
+						repo := filepath.Dir(path)
+						if _, _, aerr := project.Add(repo, "", ""); aerr != nil {
+							skipped++
+						} else {
+							added++
+						}
+						return filepath.SkipDir
+					}
+					return nil
+				})
+				events <- StatusMsg{Text: fmt.Sprintf("scan complete: added %d, skipped %d", added, skipped), Refresh: true}
+			}(e.Root)
+		case InitProject:
+			go func(dir, lang string) {
+				if dir == "" {
+					dir, _ = os.Getwd()
+				}
+				_, _, err := project.Init(project.InitOptions{Dir: dir, Lang: lang})
+				if err != nil {
+					events <- StatusMsg{Text: "init failed: " + err.Error(), Err: true}
+					return
+				}
+				events <- StatusMsg{Text: "wrote " + filepath.Join(dir, "ship.toml"), Refresh: true}
+			}(e.Path, e.Lang)
 		case StartJob:
 			go func(spec JobSpec) {
 				ctx, c := context.WithCancel(context.Background())
@@ -215,6 +304,10 @@ func decodeKeys(b []byte) []KeyMsg {
 					out = append(out, KeyMsg{Type: KeyUp})
 				case 'B':
 					out = append(out, KeyMsg{Type: KeyDown})
+				case 'C':
+					out = append(out, KeyMsg{Type: KeyRight})
+				case 'D':
+					out = append(out, KeyMsg{Type: KeyLeft})
 				}
 				i += 2
 			} else {

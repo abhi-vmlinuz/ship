@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/abhi-vmlinuz/ship/internal/config"
 )
 
 var ansiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]")
@@ -68,27 +70,225 @@ func TestHeaderShowsJob(t *testing.T) {
 }
 
 func TestDashboardShowsNotesAndTargets(t *testing.T) {
-	m := sized(withProjects("x"), 100, 30)
+	m := sized(withProjects("x"), 110, 30)
 	m.Run = NewRunView("x", "v0.1.1", []string{"linux/amd64"}, []string{"path /p/x"})
 	m.Run.Apply("[1/7] preflight ok (12ms)")
 	m.Run.Apply("built x for linux/amd64")
 	m.Run.Notes = []string{"## What changed", "- feat: notes"}
 	out := plain(m.View())
-	for _, want := range []string{"pipeline steps", "preflight", "build targets", "linux/amd64", "release notes", "feat: notes", "live logs", "context", "path /p/x"} {
+	lower := strings.ToLower(out)
+	for _, want := range []string{"projects", "steps", "preflight", "12ms", "build targets", "linux/amd64", "100%", "release notes", "feat: notes", "live step logs", "context info", "path /p/x"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestRichDashboardWideProgress(t *testing.T) {
+	m := sized(withProjects("tquery"), 160, 32)
+	m.Version = "v0.8.4"
+	m.Job = &Job{Kind: "release", Project: "tquery", Running: true, Step: "[3/7] build"}
+	m.Run = NewRunView("tquery", "v1.3.0", []string{"linux/amd64", "linux/arm64", "darwin/arm64", "windows/amd64"}, []string{"path /p/tquery"})
+	m.Run.PrevTag = "v1.2.3"
+	m.Run.Bump = "minor"
+	m.Run.Apply("[1/7] preflight ok (200ms)")
+	m.Run.Apply("[2/7] bump ok (100ms)")
+	m.Run.Apply("[3/7] build")
+	m.Run.Apply("built tquery for linux/amd64")
+	m.Run.TickProgress(m.Run.Targets[1].Started.Add(1))
+	out := plain(m.View())
+	lines := checkLines(t, out, 160, 32)
+	for _, l := range lines {
+		if got := len([]rune(l)); got != 160 {
+			t.Fatalf("line width %d != 160: %q", got, l)
+		}
+	}
+	for _, want := range []string{"PROJECTS", "PIPELINE STEPS [2/7]", "BUILD TARGETS MATRIX", "CLIENT CONTRACT & ARTIFACTS", "[OK]", "[BUILD]", "[QUEUED]", "checksums.txt", "checksums.txt.minisig", "v1.2.3 -> v1.3.0"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
 }
 
+func TestProjectSwitcherModal(t *testing.T) {
+	m := sized(withProjects("alpha", "beta"), 80, 24)
+	m, _ = m.Update(key('p'))
+	if !m.ShowProjects {
+		t.Fatal("expected ShowProjects true")
+	}
+	out := plain(m.View())
+	if !strings.Contains(out, "PROJECTS") {
+		t.Fatalf("missing PROJECTS modal:\n%s", out)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEsc})
+	if m.ShowProjects {
+		t.Fatal("expected ShowProjects false after esc")
+	}
+}
+
+func TestSettingsTwoPaneLayout(t *testing.T) {
+	m := sized(withProjects("ship"), 120, 32)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), &config.Project{Name: "ship"}, "/p/ship")
+	out := plain(m.View())
+	lines := checkLines(t, out, 120, 32)
+	for _, l := range lines[1 : len(lines)-1] {
+		if got := len([]rune(l)); got != 120 {
+			t.Fatalf("settings body line width %d != 120: %q", got, l)
+		}
+	}
+	for _, want := range []string{"PREFERENCES", "General", "Signing", "Project", "Packaging", "Projects", "Release", "Doctor", "Shortcuts", "Default Build Targets", "Build Concurrency"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestPackageFormatsValidation(t *testing.T) {
+	p := &config.Project{Name: "ship"}
+	s := NewSettings(config.DefaultGlobal(), p, "/p/ship")
+	if err := s.Apply(Field{Key: "package.formats", Value: "tar.gz, deb, rpm, xbps"}); err != nil {
+		t.Fatalf("valid formats rejected: %v", err)
+	}
+	if len(p.Package.Formats) != 4 || p.Package.Formats[1] != "deb" {
+		t.Fatalf("formats = %+v", p.Package.Formats)
+	}
+	if err := s.Apply(Field{Key: "package.formats", Value: "tar.gz, bogus"}); err == nil {
+		t.Fatal("expected error for unknown format")
+	}
+}
+
+func TestFormatsDropdownAndLicensePicker(t *testing.T) {
+	m := sized(withProjects("ship"), 120, 36)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), &config.Project{Name: "ship"}, "/p/ship")
+	m.Settings.DetectedLicense = "MIT"
+	m.Settings.Category = 3 // Packaging
+	m.Settings.FocusRight = true
+	m.Settings.Selected = 0 // Package Formats
+	m.Settings.rebuild()
+
+	// Open multi-select formats dropdown
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Settings.Picker == nil || !m.Settings.Picker.Multi {
+		t.Fatal("expected multi-select formats picker")
+	}
+	// tar.gz is locked and cannot be unchecked
+	m, _ = m.Update(key(' '))
+	if !m.Settings.Picker.Options[0].Selected {
+		t.Fatal("tar.gz must stay locked/selected")
+	}
+	// Move to deb and toggle on, apply
+	m, _ = m.Update(key('j'))
+	m, _ = m.Update(key(' '))
+	out := plain(m.View())
+	if !strings.Contains(out, "SELECT PACKAGE FORMATS") || !strings.Contains(out, "[x] deb") {
+		t.Fatalf("picker missing expected rows:\n%s", out)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if len(m.Settings.Project.Package.Formats) != 2 || m.Settings.Project.Package.Formats[0] != "tar.gz" || m.Settings.Project.Package.Formats[1] != "deb" {
+		t.Fatalf("formats = %+v", m.Settings.Project.Package.Formats)
+	}
+	// Apply directly without tar.gz also prepends it
+	if err := m.Settings.Apply(Field{Key: "package.formats", Value: "deb"}); err != nil {
+		t.Fatalf("apply deb: %v", err)
+	}
+	if len(m.Settings.Project.Package.Formats) != 2 || m.Settings.Project.Package.Formats[0] != "tar.gz" {
+		t.Fatalf("expected tar.gz prepended, got %+v", m.Settings.Project.Package.Formats)
+	}
+
+	// Open license dropdown and confirm repo-detected MIT is pre-selected
+	m.Settings.Selected = 3 // License
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Settings.Picker == nil || m.Settings.Picker.Multi {
+		t.Fatal("expected single-select license picker")
+	}
+	if got := m.Settings.Picker.Options[m.Settings.Picker.Cursor].Value; got != "MIT" {
+		t.Fatalf("expected detected MIT selected, got %q", got)
+	}
+}
+
+func TestAttachPackagesForm(t *testing.T) {
+	m := withProjects("ship")
+	m.Projects[0].Latest = "v0.1.2"
+	m.Projects[0].Formats = []string{"tar.gz", "deb", "xbps"}
+	m, _ = m.Update(key('a'))
+	if m.Form == nil || m.Form.Action != "attach" {
+		t.Fatalf("expected attach form, got %+v", m.Form)
+	}
+	m, effects := m.Update(key('R'))
+	if len(effects) != 1 {
+		t.Fatalf("effects = %+v", effects)
+	}
+	spec := effects[0].(StartJob).Spec
+	if spec.Kind != "attach" || spec.Tag != "v0.1.2" || spec.Formats != "tar.gz,deb,xbps" {
+		t.Fatalf("spec = %+v", spec)
+	}
+}
+
+func TestMultilineErrorDoesNotBreakLayout(t *testing.T) {
+	m := sized(withProjects("ship"), 140, 32)
+	m.Job = &Job{Kind: "attach", Project: "ship", Running: true}
+	m, _ = m.Update(JobEventMsg{Kind: "done", Err: errString("rpm: rpmbuild failed\nerror: line 2\nerror: line 3")})
+	if strings.Contains(m.Status, "\n") {
+		t.Fatalf("Status must be single-line, got %q", m.Status)
+	}
+	if len(m.Log) != 3 {
+		t.Fatalf("expected all 3 error lines in Log, got %+v", m.Log)
+	}
+	lines := checkLines(t, m.View(), 140, 32)
+	if len(lines) != 32 {
+		t.Fatalf("got %d lines, want 32", len(lines))
+	}
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
 func TestReleaseFormModal(t *testing.T) {
 	m := sized(withProjects("x"), 80, 24)
 	m.Form = newReleaseForm(m.Projects[0])
 	out := plain(m.View())
-	for _, want := range []string{"release x", "Bump", "Draft", "Publish only", "R start"} {
+	for _, want := range []string{"RELEASE X", "Bump", "Draft", "Publish only", "[R] start", "(locked)", "[ browse... ]"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
+	}
+}
+
+func TestFileBrowserNavigation(t *testing.T) {
+	dir := t.TempDir()
+	fb := NewFileBrowser("notes", dir)
+	if fb.Dir != dir {
+		t.Fatalf("dir = %q, want %q", fb.Dir, dir)
+	}
+	if len(fb.Entries) == 0 || fb.Entries[0].Name != ".." {
+		t.Fatalf("expected /.. first, got %+v", fb.Entries)
+	}
+}
+
+func TestThemePickerLivePreview(t *testing.T) {
+	m := sized(withProjects("ship"), 100, 26)
+	if m.theme().ID != "default" {
+		t.Fatalf("default theme = %q, want default", m.theme().ID)
+	}
+	m, _ = m.Update(key('t'))
+	if !m.ShowThemes {
+		t.Fatal("expected ShowThemes true")
+	}
+	out := plain(m.View())
+	if !strings.Contains(out, "SELECT THEME") || !strings.Contains(out, "Catppuccin Mocha") || !strings.Contains(out, "Tokyo Night") {
+		t.Fatalf("theme picker missing expected themes:\n%s", out)
+	}
+	// Move down to Catppuccin and cancel -> reverts to default
+	m, _ = m.Update(key('j'))
+	if m.theme().ID != "catppuccin" {
+		t.Fatalf("preview theme = %q, want catppuccin", m.theme().ID)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEsc})
+	if m.ShowThemes || m.theme().ID != "default" {
+		t.Fatalf("esc should revert to default, got ShowThemes=%v theme=%q", m.ShowThemes, m.theme().ID)
 	}
 }
 
@@ -114,7 +314,7 @@ func TestLogScreen(t *testing.T) {
 	if !strings.Contains(out, "100 lines") {
 		t.Fatalf("no position indicator:\n%s", out)
 	}
-	if !strings.Contains(out, "esc back") {
+	if !strings.Contains(out, "[esc] back") {
 		t.Fatalf("no hint:\n%s", out)
 	}
 }
@@ -124,7 +324,7 @@ func TestFilterPrompt(t *testing.T) {
 	m.Filtering = true
 	m.Filter = "tq"
 	out := plain(m.View())
-	if !strings.Contains(out, "filter: tq") || !strings.Contains(out, "esc cancel") {
+	if !strings.Contains(out, "filter: tq") || !strings.Contains(out, "[esc] cancel") {
 		t.Fatalf("filter prompt missing:\n%s", out)
 	}
 }

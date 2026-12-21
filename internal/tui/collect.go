@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -24,6 +25,7 @@ func CollectProjects() []ProjectRow {
 		row := ProjectRow{Path: path, Latest: "-", NextTag: "?", Forge: "?"}
 		if p, err := config.LoadProject(path); err == nil {
 			row.Name, row.Forge, row.Targets = p.Name, p.Forge, p.Build.Targets
+			row.Formats = p.Package.EffectiveFormats()
 		}
 		if st, err := detect.Repo(path); err == nil {
 			row.Latest = release.LatestTag(st.Tags)
@@ -50,9 +52,31 @@ func CollectProjects() []ProjectRow {
 // CollectRelease seeds the release panes from the newest journal and the
 // notes the next release would publish.
 func CollectRelease(row ProjectRow) *RunView {
-	r := NewRunView(row.Name, "", row.Targets, nil)
+	r := NewRunView(row.Name, row.NextTag, row.Targets, nil)
+	r.PrevTag = row.Latest
+	r.Forge = row.Forge
+	if st, err := detect.Repo(row.Path); err == nil {
+		r.Branch = st.Branch
+		if st.Dirty {
+			r.Branch += " (dirty)"
+		} else {
+			r.Branch += " (clean)"
+		}
+	}
+	if p, err := config.LoadProject(row.Path); err == nil {
+		r.Adapter = p.Build.Adapter
+		if p.Sign.Key != "" {
+			r.SignKey = p.Sign.Key
+		}
+	}
+	if r.SignKey == "" {
+		if g, err := config.LoadGlobal(); err == nil && g.Sign.Key != "" {
+			r.SignKey = g.Sign.Key
+		}
+	}
 	tag, path := pipeline.LatestJournal(row.Name)
 	if path != "" {
+		r.JournalPath = path
 		if j, err := pipeline.LoadJournal(path); err == nil {
 			r.Tag = tag
 			r.Done = true
@@ -72,16 +96,44 @@ func CollectRelease(row ProjectRow) *RunView {
 					}
 				}
 			}
+			// Reset artifact rows to reflect actual journal assets + checksums
+			r.ArtifactRows = []ArtifactRow{
+				{Name: "checksums.txt", Status: "pending", Note: "pending package step"},
+				{Name: "checksums.txt.minisig", Status: "pending", Note: "pending sign step"},
+			}
 			for _, a := range j.Assets {
-				r.Artifacts = append(r.Artifacts, filepath.Base(a))
+				base := filepath.Base(a)
+				r.Artifacts = append(r.Artifacts, base)
+				size := formatFileSize(a)
+				note := "ready"
+				if strings.HasSuffix(base, ".minisig") {
+					note = "signed"
+				}
+				ar := r.ensureArtifactRow(base)
+				ar.Status = "ok"
+				ar.Size = size
+				ar.Note = note
 			}
 		}
 	}
 	for i := range r.Targets {
 		osArch := strings.ReplaceAll(r.Targets[i].Name, "/", "_")
+		found := false
 		for _, a := range r.Artifacts {
 			if strings.Contains(a, "_"+osArch+".tar.gz") {
 				r.Targets[i].Status = "ok"
+				r.Targets[i].Progress = 100
+				r.Targets[i].Artifact = a
+				found = true
+			}
+		}
+		if !found && r.Tag != "" {
+			arch := expectedArchiveName(row.Name, r.Tag, r.Targets[i].Name)
+			r.Targets[i].Artifact = arch
+			ar := r.ensureArtifactRow(arch)
+			if ar.Status == "" {
+				ar.Status = "pending"
+				ar.Note = "queued"
 			}
 		}
 	}
@@ -89,6 +141,22 @@ func CollectRelease(row ProjectRow) *RunView {
 		r.Notes = lines
 	}
 	return r
+}
+
+func formatFileSize(path string) string {
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	b := float64(info.Size())
+	switch {
+	case b >= 1024*1024:
+		return fmt.Sprintf("%.1f MB", b/(1024*1024))
+	case b >= 1024:
+		return fmt.Sprintf("%.1f KB", b/1024)
+	default:
+		return fmt.Sprintf("%d B", info.Size())
+	}
 }
 
 // journalSummary describes the newest release journal for a project.
@@ -160,4 +228,43 @@ func previewNotes(dir string) ([]string, error) {
 		return nil, err
 	}
 	return strings.Split(strings.TrimRight(n, "\n"), "\n"), nil
+}
+
+// detectRepoLicense inspects LICENSE/COPYING files at the repo root and
+// returns a best-effort SPDX identifier (or "" if none matches).
+func detectRepoLicense(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	for _, name := range []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		text := strings.ToLower(string(b))
+		switch {
+		case strings.Contains(text, "mit license") || strings.Contains(text, "permission is hereby granted, free of charge"):
+			return "MIT"
+		case strings.Contains(text, "apache license") && strings.Contains(text, "version 2.0"):
+			return "Apache-2.0"
+		case strings.Contains(text, "gnu general public license") && strings.Contains(text, "version 3"):
+			return "GPL-3.0-only"
+		case strings.Contains(text, "gnu general public license") && strings.Contains(text, "version 2"):
+			return "GPL-2.0-only"
+		case strings.Contains(text, "gnu lesser general public license") && strings.Contains(text, "version 3"):
+			return "LGPL-3.0-only"
+		case strings.Contains(text, "mozilla public license") && strings.Contains(text, "2.0"):
+			return "MPL-2.0"
+		case strings.Contains(text, "isc license"):
+			return "ISC"
+		case strings.Contains(text, "the unlicense") || strings.Contains(text, "public domain"):
+			return "Unlicense"
+		case strings.Contains(text, "redistribution and use in source and binary forms"):
+			if strings.Contains(text, "neither the name") {
+				return "BSD-3-Clause"
+			}
+			return "BSD-2-Clause"
+		}
+	}
+	return ""
 }
