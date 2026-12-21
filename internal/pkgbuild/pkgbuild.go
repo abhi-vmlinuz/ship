@@ -4,7 +4,9 @@ package pkgbuild
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 )
 
 // Input is one binary to package for one target.
@@ -18,6 +20,47 @@ type Input struct {
 	Description string
 	License     string
 	Homepage    string
+	Extras      []InstallFile
+}
+
+// InstallFile is an extra file installed by a package (completions, man page).
+// Path is relative to the filesystem root, e.g. usr/share/man/man1/ship.1.
+type InstallFile struct {
+	Path string
+	Data []byte
+	Mode int64
+}
+
+// DiscoverExtras finds conventional completion scripts and a man page for name
+// in projectDir and maps them to their standard system install paths.
+func DiscoverExtras(projectDir, name string) ([]InstallFile, error) {
+	candidates := []struct {
+		src, dst string
+		mode     int64
+	}{
+		{filepath.Join(projectDir, "completions", name+".bash"), "usr/share/bash-completion/completions/" + name, 0o644},
+		{filepath.Join(projectDir, "completions", name+".fish"), "usr/share/fish/vendor_completions.d/" + name + ".fish", 0o644},
+		{filepath.Join(projectDir, "completions", name+".zsh"), "usr/share/zsh/site-functions/_" + name, 0o644},
+		{filepath.Join(projectDir, "completions", "_"+name), "usr/share/zsh/site-functions/_" + name, 0o644},
+		{filepath.Join(projectDir, "man", name+".1"), "usr/share/man/man1/" + name + ".1", 0o644},
+	}
+	var out []InstallFile
+	seen := map[string]bool{}
+	for _, c := range candidates {
+		if seen[c.dst] {
+			continue
+		}
+		b, err := os.ReadFile(c.src)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		seen[c.dst] = true
+		out = append(out, InstallFile{Path: c.dst, Data: b, Mode: c.mode})
+	}
+	return out, nil
 }
 
 // Formats are the supported package formats besides the tarball.

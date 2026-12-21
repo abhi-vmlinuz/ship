@@ -362,3 +362,82 @@ func TestDirtyMarker(t *testing.T) {
 		t.Fatalf("header missing dirty count:\n%s", out)
 	}
 }
+
+func TestReleaseFormPrereleaseAndFlatAsset(t *testing.T) {
+	row := ProjectRow{Name: "nexus", Path: "/p/nexus", Targets: []string{"linux/amd64"}, Formats: []string{"tar.gz"}, Asset: "flat", Prerelease: "beta"}
+	m := sized(withProjects("nexus"), 120, 36)
+	m.Projects[0] = row
+	m, _ = m.Update(key('r'))
+	if m.Form == nil {
+		t.Fatal("release form not opened")
+	}
+	idx := map[string]int{}
+	for i, fl := range m.Form.Fields {
+		idx[fl.Key] = i
+	}
+	if m.Form.Fields[idx["pre"]].Value != "beta" {
+		t.Fatalf("pre field = %q", m.Form.Fields[idx["pre"]].Value)
+	}
+	if m.Form.Fields[idx["asset"]].Value != "flat" {
+		t.Fatalf("asset field = %q", m.Form.Fields[idx["asset"]].Value)
+	}
+	m.Form.Fields[idx["stable"]].Bool = true
+	spec := m.Form.Spec()
+	if spec.Pre != "beta" || !spec.Stable {
+		t.Fatalf("spec = %+v", spec)
+	}
+}
+
+func TestRunViewFlatWorkspacePreview(t *testing.T) {
+	r := NewRunViewWith("nexus", "v0.1.2-beta.1", []string{"linux/amd64"}, nil, "flat", []string{"nexus-cli", "nexus-node-agent"})
+	if !r.Prerelease {
+		t.Fatal("prerelease tag not detected")
+	}
+	for _, want := range []string{"nexus-cli-linux-amd64", "nexus-node-agent-linux-amd64"} {
+		found := false
+		for _, ar := range r.ArtifactRows {
+			if ar.Name == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing flat artifact row %q in %+v", want, r.ArtifactRows)
+		}
+	}
+	r.Apply("built nexus-cli for linux/amd64")
+	r.Apply("built nexus-node-agent for linux/amd64")
+	if got := r.Targets[0].Artifact; got != "nexus-cli,nexus-node-agent" {
+		t.Fatalf("target artifact = %q", got)
+	}
+	r.Apply("packaged nexus-cli-linux-amd64")
+	if r.Targets[0].Status != "ok" || r.Targets[0].Progress != 100 {
+		t.Fatalf("target = %+v", r.Targets[0])
+	}
+}
+
+func TestSettingsPrereleaseAndFlatAsset(t *testing.T) {
+	p := &config.Project{Name: "nexus"}
+	s := NewSettings(config.DefaultGlobal(), p, "/p/nexus")
+	if err := s.Apply(Field{Key: "project.prerelease", Value: "beta"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Apply(Field{Key: "project.asset", Value: "flat"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Prerelease != "beta" || p.Build.Asset != "flat" {
+		t.Fatalf("project = %+v", p)
+	}
+	s.rebuild()
+	var asset, pre bool
+	for _, f := range s.Fields {
+		switch f.Key {
+		case "project.asset":
+			asset = strings.Contains(strings.Join(f.Options, ","), "flat")
+		case "project.prerelease":
+			pre = f.Value == "beta"
+		}
+	}
+	if !asset || !pre {
+		t.Fatalf("settings fields missing flat/prerelease: %+v", s.Fields)
+	}
+}

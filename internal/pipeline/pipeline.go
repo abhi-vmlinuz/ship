@@ -25,6 +25,7 @@ type Context struct {
 	Provider    provider.Provider
 	DryRun      bool
 	Draft       bool
+	Prerelease  bool
 	NoCommit    bool
 	PublishOnly bool
 	WorkDir     string

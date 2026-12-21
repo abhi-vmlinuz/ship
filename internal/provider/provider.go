@@ -7,12 +7,13 @@ import (
 
 // Release is the metadata for one release.
 type Release struct {
-	Owner string
-	Repo  string
-	Tag   string
-	Title string
-	Notes string
-	Draft bool
+	Owner      string
+	Repo       string
+	Tag        string
+	Title      string
+	Notes      string
+	Draft      bool
+	Prerelease bool
 }
 
 // Provider publishes releases to a forge.

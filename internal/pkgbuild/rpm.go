@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // buildRPM renders a spec around the prebuilt binary and calls rpmbuild.
@@ -35,6 +36,23 @@ func buildRPM(in Input) (string, error) {
 	if in.Homepage != "" {
 		url = "URL: " + in.Homepage + "\n"
 	}
+	var installExtras, fileList strings.Builder
+	for i, ex := range in.Extras {
+		rel := strings.TrimPrefix(filepath.ToSlash(ex.Path), "/")
+		mode := ex.Mode
+		if mode == 0 {
+			mode = 0o644
+		}
+		src := filepath.Join(top, "EXTRAS", fmt.Sprintf("%d-%s", i, filepath.Base(rel)))
+		if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(src, ex.Data, 0o644); err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&installExtras, "install -D -m %04o \"%s\" %%{buildroot}/%s\n", mode, src, rel)
+		fmt.Fprintf(&fileList, "/%s\n", rel)
+	}
 	spec := fmt.Sprintf(`Name: %s
 Version: %s
 Release: 1
@@ -48,10 +66,10 @@ License: %s
 %%install
 mkdir -p %%{buildroot}/usr/bin
 install -m 0755 %s %%{buildroot}/usr/bin/%s
-
+%s
 %%files
 /usr/bin/%s
-`, in.Name, in.Version, desc, in.license(), url, arch, desc, in.BinaryPath, in.Name, in.Name)
+%s`, in.Name, in.Version, desc, in.license(), url, arch, desc, in.BinaryPath, in.Name, installExtras.String(), in.Name, fileList.String())
 	specPath := filepath.Join(top, "SPECS", in.Name+".spec")
 	if err := os.WriteFile(specPath, []byte(spec), 0o644); err != nil {
 		return "", err

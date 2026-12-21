@@ -39,7 +39,9 @@ func runLs(args []string, stdout, stderr io.Writer) int {
 			r.Name, r.Forge = p.Name, p.Forge
 		}
 		if st, err := detect.Repo(path); err == nil {
-			r.Forge = st.Forge
+			if r.Forge == "" || r.Forge == "?" {
+				r.Forge = st.Forge
+			}
 			r.Latest = release.LatestTag(st.Tags)
 			r.Dirty = st.Dirty
 			if r.Name == "" {

@@ -502,3 +502,95 @@ func TestConfigTool(t *testing.T) {
 		t.Fatalf("global = %+v %v", g, err)
 	}
 }
+
+func TestProjectStatusWorkspaceAndChannel(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dir := initRepo(t)
+	if err := config.SaveProject(dir, config.Project{
+		Name:       "nexus",
+		Forge:      "github",
+		Owner:      "me",
+		Repo:       "nexus",
+		Prerelease: "beta",
+		Build:      config.ProjectBuild{Adapter: "multi", Asset: "flat", Targets: []string{"linux/amd64"}},
+		Components: []config.Component{
+			{Name: "nexus-cli", Path: "nexus-cli", Adapter: "go", Bins: []string{"nexus-cli=example.com/nexus/nexus-cli"}},
+			{Name: "nexus-node-agent", Path: "nexus-node-agent", Adapter: "rust"},
+		},
+		Version: config.ProjectVersion{Files: []config.VersionFile{
+			{Path: "Cargo.toml", Section: "package", Pattern: `version = "{{version}}"`},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resps := serveInput(t,
+		requestLine(1, "initialize", map[string]any{}),
+		requestLine(2, "tools/call", callParams("ship_project_status", map[string]any{"project": dir})),
+	)
+	text, isErr := toolText(t, resps[1])
+	if isErr {
+		t.Fatalf("status failed: %s", text)
+	}
+	for _, want := range []string{
+		"adapter:  multi", "asset:    flat", "channel:  prerelease beta",
+		"component: nexus-cli (nexus-cli, go)", "component: nexus-node-agent (nexus-node-agent, rust)",
+		"([package] version",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in:\n%s", want, text)
+		}
+	}
+}
+
+func TestReleaseToolPrereleaseAndStable(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("SHIP_LOCAL_DIR", t.TempDir())
+
+	repo := initRepo(t)
+	runGitMCP(t, repo, "remote", "add", "origin", "git@github.com:me/nexus.git")
+	key := filepath.Join(t.TempDir(), "minisign.key")
+	if err := os.WriteFile(key, []byte("k"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveGlobal(config.Global{Sign: config.SignConfig{Key: key}}); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(repo, "cli"), 0o755)
+	if err := os.WriteFile(filepath.Join(repo, "cli", "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveProject(repo, config.Project{
+		Name: "nexus", Forge: "local", Owner: "o", Repo: "r", Prerelease: "beta",
+		Build: config.ProjectBuild{Adapter: "multi", Asset: "flat", Targets: []string{"linux/amd64"}},
+		Components: []config.Component{
+			{Name: "nexus-cli", Path: "cli", Adapter: "generic", Command: "true"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAll(t, repo, "ship config")
+	gitIn(t, repo, "tag", "v0.1.2-beta")
+
+	resps := serveInput(t,
+		requestLine(1, "initialize", map[string]any{}),
+		requestLine(2, "tools/call", callParams("ship_release", map[string]any{"project": repo, "targets": "linux/amd64"})),
+		requestLine(3, "tools/call", callParams("ship_release", map[string]any{"project": repo, "targets": "linux/amd64", "stable": true})),
+	)
+	text, isErr := toolText(t, resps[1])
+	if isErr {
+		t.Fatalf("beta dry run failed: %s", text)
+	}
+	for _, want := range []string{"would build nexus-cli for linux/amd64", "would package flat binaries for linux/amd64", "would tag v0.1.2-beta.1"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("beta dry run missing %q:\n%s", want, text)
+		}
+	}
+	text, isErr = toolText(t, resps[2])
+	if isErr {
+		t.Fatalf("stable dry run failed: %s", text)
+	}
+	if !strings.Contains(text, "would tag v0.1.2 ") {
+		t.Fatalf("stable dry run did not graduate beta:\n%s", text)
+	}
+}

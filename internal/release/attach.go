@@ -162,11 +162,16 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 				logf(opts.Log, "would build %s for %s\n", f, target)
 				continue
 			}
+			extras, err := pkgbuild.DiscoverExtras(p.Path, p.Name)
+			if err != nil {
+				return tag, fmt.Errorf("%s: %w", f, err)
+			}
 			path, err := pkgbuild.Build(f, pkgbuild.Input{
 				Name: p.Name, Version: version, Arch: arch,
 				BinaryPath: bin, OutDir: work,
 				Maintainer: p.Package.Maintainer, Description: p.Package.Description,
 				License: p.Package.License, Homepage: p.Package.Homepage,
+				Extras: extras,
 			})
 			var skip *pkgbuild.SkipError
 			if errors.As(err, &skip) {

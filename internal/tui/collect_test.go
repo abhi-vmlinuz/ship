@@ -98,3 +98,25 @@ func TestCollectDetail(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectDetailWorkspace(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repo := initRepo(t)
+	config.SaveProject(repo, config.Project{
+		Name:       "nexus",
+		Prerelease: "beta",
+		Build:      config.ProjectBuild{Adapter: "multi", Asset: "flat", Targets: []string{"linux/amd64"}},
+		Components: []config.Component{
+			{Name: "cli", Path: "cli", Adapter: "go", Bins: []string{"cli=example.com/nexus/cli"}},
+			{Name: "agent", Path: "agent", Adapter: "rust"},
+		},
+	})
+	row := ProjectRow{Name: "nexus", Path: repo, Latest: "v0.1.2-beta", NextTag: "v0.1.2-beta.1", Targets: []string{"linux/amd64"}}
+	detail := strings.Join(CollectDetail(row), "\n")
+	for _, want := range []string{"asset    flat", "pre      beta", "component cli (cli, go)", "component agent (agent, rust)"} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("missing %q in:\n%s", want, detail)
+		}
+	}
+}

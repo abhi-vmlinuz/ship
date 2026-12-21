@@ -97,9 +97,14 @@ func detectInto(dir string) (config.Project, []string, error) {
 	if err != nil {
 		return config.Project{}, nil, err
 	}
-	p := config.Project{Name: filepath.Base(dir), Path: dir, Sign: config.ProjectSign{Key: g.Sign.Key}}
+	p := config.Project{Name: filepath.Base(dir), Path: dir}
 	if repo, err := detect.Repo(dir); err == nil {
 		p.Name, p.Forge, p.Owner, p.Repo = repo.Name, repo.Forge, repo.Owner, repo.Name
+	}
+	if !adapter.HasManifest(dir) {
+		if comps := adapter.DetectWorkspace(dir); len(comps) > 0 {
+			return fillWorkspace(p, comps, g)
+		}
 	}
 	det, ad, ok := adapter.Detect(dir)
 	if !ok {
@@ -113,6 +118,34 @@ func detectInto(dir string) (config.Project, []string, error) {
 		}
 	}
 	checks := append([]string{}, det.Warnings...)
+	if g.Sign.Key == "" {
+		checks = append(checks, "no signing key configured (set [sign].key)")
+	}
+	return p, checks, nil
+}
+
+// fillWorkspace builds one project from the manifest-backed subdirectories.
+func fillWorkspace(p config.Project, comps []adapter.ComponentDetection, g config.Global) (config.Project, []string, error) {
+	p.Build = config.ProjectBuild{Adapter: "multi", Targets: g.Build.Targets}
+	checks := []string{fmt.Sprintf("detected %d components", len(comps))}
+	for _, c := range comps {
+		p.Components = append(p.Components, config.Component{
+			Name: c.Path, Path: c.Path, Adapter: c.Adapter.Name(), Bins: c.Detection.Bins,
+		})
+		for _, src := range c.Detection.VersionSources {
+			if src.Kind == adapter.VersionRegex {
+				p.Version.Files = append(p.Version.Files, config.VersionFile{
+					Path: filepath.ToSlash(filepath.Join(c.Path, src.Path)), Pattern: src.Pattern, Section: src.Section,
+				})
+			}
+		}
+		for _, pl := range c.Detection.Payload {
+			p.Payload.Files = append(p.Payload.Files, filepath.ToSlash(filepath.Join(c.Path, pl)))
+		}
+		for _, w := range c.Detection.Warnings {
+			checks = append(checks, c.Path+": "+w)
+		}
+	}
 	if g.Sign.Key == "" {
 		checks = append(checks, "no signing key configured (set [sign].key)")
 	}
@@ -157,7 +190,10 @@ func mergeProject(dst, src config.Project) (config.Project, bool) {
 	set(&dst.Owner, src.Owner)
 	set(&dst.Repo, src.Repo)
 	set(&dst.Build.Adapter, src.Build.Adapter)
-	set(&dst.Sign.Key, src.Sign.Key)
+	if len(dst.Components) == 0 && len(src.Components) > 0 {
+		dst.Components = src.Components
+		changed = true
+	}
 	if len(dst.Build.Targets) == 0 && len(src.Build.Targets) > 0 {
 		dst.Build.Targets = src.Build.Targets
 		changed = true

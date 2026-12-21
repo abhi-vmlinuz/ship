@@ -10,6 +10,7 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
 	"github.com/abhi-vmlinuz/ship/internal/history"
+	"github.com/abhi-vmlinuz/ship/internal/release"
 )
 
 type Screen int
@@ -103,16 +104,20 @@ type Msg interface{}
 
 // ProjectRow is one project in the list.
 type ProjectRow struct {
-	Name    string
-	Path    string
-	Forge   string
-	Latest  string
-	NextTag string
-	Targets []string
-	Formats []string
-	Dirty   bool
-	Journal string
-	Err     string
+	Name       string
+	Path       string
+	Forge      string
+	Latest     string
+	NextTag    string
+	Targets    []string
+	Formats    []string
+	Adapter    string
+	Asset      string
+	Prerelease string
+	Components []string
+	Dirty      bool
+	Journal    string
+	Err        string
 }
 
 // Job is the running (or last finished) background job.
@@ -184,6 +189,8 @@ type JobSpec struct {
 	Bump        string
 	Targets     string
 	Formats     string
+	Pre         string
+	Stable      bool
 	Draft       bool
 	DryRun      bool
 	Resume      bool
@@ -230,6 +237,8 @@ type RunView struct {
 	DryRun       bool
 	Branch       string
 	Adapter      string
+	Asset        string
+	Prerelease   bool
 	SignKey      string
 	JournalPath  string
 	Forge        string
@@ -279,8 +288,23 @@ func expectedArchiveName(project, tag, target string) string {
 }
 
 // NewRunView seeds a run for a project.
+func expectedFlatName(name, target string) string {
+	parts := strings.SplitN(target, "/", 2)
+	if len(parts) != 2 {
+		return name
+	}
+	return name + "-" + parts[0] + "-" + parts[1]
+}
+
+// NewRunView seeds a run for a project using the default bundled layout.
 func NewRunView(project, tag string, targets, context []string) *RunView {
-	r := &RunView{Project: project, Tag: tag, Context: context}
+	return NewRunViewWith(project, tag, targets, context, "", nil)
+}
+
+// NewRunViewWith seeds a run honoring the project's asset mode and components.
+func NewRunViewWith(project, tag string, targets, context []string, asset string, components []string) *RunView {
+	r := &RunView{Project: project, Tag: tag, Context: context, Asset: asset}
+	r.Prerelease = strings.Contains(strings.TrimPrefix(tag, "v"), "-")
 	for _, s := range pipelineSteps {
 		r.Steps = append(r.Steps, StepRow{Name: s, Status: "pending", Hint: stepDefaultHint(s)})
 	}
@@ -289,6 +313,18 @@ func NewRunView(project, tag string, targets, context []string) *RunView {
 		{Name: "checksums.txt.minisig", Status: "pending", Note: "pending sign step"},
 	}
 	for _, t := range targets {
+		if asset == "flat" {
+			names := components
+			if len(names) == 0 {
+				names = []string{project}
+			}
+			for _, n := range names {
+				arch := expectedFlatName(n, t)
+				r.ArtifactRows = append(r.ArtifactRows, ArtifactRow{Name: arch, Status: "pending", Note: "queued"})
+			}
+			r.Targets = append(r.Targets, TargetRow{Name: t, Status: "queued"})
+			continue
+		}
 		arch := expectedArchiveName(project, tag, t)
 		r.Targets = append(r.Targets, TargetRow{Name: t, Status: "queued", Artifact: arch})
 		r.ArtifactRows = append(r.ArtifactRows, ArtifactRow{Name: arch, Status: "pending", Note: "queued"})
@@ -410,7 +446,33 @@ func (r *RunView) Apply(line string) {
 		ar.Status = "ok"
 		ar.Note = "packaged"
 		label := formatLabelForArtifact(name)
+		if r.Asset == "flat" {
+			for i := range r.Targets {
+				if r.Targets[i].Name == label {
+					r.Targets[i].Status = "ok"
+					r.Targets[i].Progress = 100
+					if i < len(r.Targets) && r.Targets[i].Artifact == "" {
+						r.Targets[i].Artifact = name
+					}
+					return
+				}
+			}
+		}
 		r.upsertOpRow(label, "ok", name, 100, now)
+		return
+	}
+	if rest, ok := strings.CutPrefix(line, "would package "); ok {
+		name := strings.TrimSpace(rest)
+		if ar := r.ensureArtifactRow(name); ar.Status == "pending" {
+			ar.Note = "queued"
+		}
+		return
+	}
+	if rest, ok := strings.CutPrefix(line, "would archive "); ok {
+		name := filepath.Base(strings.TrimSpace(rest))
+		if ar := r.ensureArtifactRow(name); ar.Status == "pending" {
+			ar.Note = "queued"
+		}
 		return
 	}
 	if rest, ok := strings.CutPrefix(line, "skipped "); ok {
@@ -485,6 +547,17 @@ func formatLabelForArtifact(name string) string {
 	case strings.Contains(name, "arm64") || strings.Contains(name, "aarch64"):
 		arch = "arm64"
 	}
+	if ext == "pkg" {
+		for _, osName := range []string{"linux", "darwin", "windows"} {
+			for _, a := range []string{"amd64", "arm64"} {
+				suffix := "-" + osName + "-" + a
+				if strings.HasSuffix(name, suffix) {
+					comp := strings.TrimSuffix(name, suffix)
+					return a + "/" + comp
+				}
+			}
+		}
+	}
 	if arch != "" {
 		return arch + "/" + ext
 	}
@@ -528,7 +601,7 @@ func (r *RunView) startNextQueuedTarget(now time.Time) {
 				r.Targets[i].Progress = 12
 			}
 			for j := range r.ArtifactRows {
-				if strings.Contains(r.ArtifactRows[j].Name, strings.ReplaceAll(r.Targets[i].Name, "/", "_")) && r.ArtifactRows[j].Status == "pending" {
+				if artifactMatchesTarget(r.ArtifactRows[j].Name, r.Targets[i].Name) && r.ArtifactRows[j].Status == "pending" {
 					r.ArtifactRows[j].Status = "building"
 					r.ArtifactRows[j].Note = "compiling..."
 				}
@@ -538,8 +611,16 @@ func (r *RunView) startNextQueuedTarget(now time.Time) {
 	}
 }
 
-func (r *RunView) markTargetBuilt(target, bin string, now time.Time) {
+func artifactMatchesTarget(name, target string) bool {
+	if _, _, ok := strings.Cut(target, "/"); !ok {
+		return strings.Contains(name, target)
+	}
 	osArch := strings.ReplaceAll(target, "/", "_")
+	flat := strings.ReplaceAll(target, "/", "-")
+	return strings.Contains(name, osArch) || strings.Contains(name, flat)
+}
+
+func (r *RunView) markTargetBuilt(target, bin string, now time.Time) {
 	for i := range r.Targets {
 		if r.Targets[i].Name == target {
 			r.Targets[i].Status = "ok"
@@ -547,15 +628,31 @@ func (r *RunView) markTargetBuilt(target, bin string, now time.Time) {
 			if !r.Targets[i].Started.IsZero() {
 				r.Targets[i].Duration = now.Sub(r.Targets[i].Started)
 			}
-			if r.Targets[i].Artifact == "" || strings.HasSuffix(r.Targets[i].Artifact, ".tar.gz") {
+			switch {
+			case r.Asset == "flat":
+				art := r.Targets[i].Artifact
+				found := false
+				for _, part := range strings.Split(art, ",") {
+					if part == bin {
+						found = true
+					}
+				}
+				if !found {
+					if art == "" {
+						r.Targets[i].Artifact = bin
+					} else {
+						r.Targets[i].Artifact = art + "," + bin
+					}
+				}
+			case r.Targets[i].Artifact == "" || strings.HasSuffix(r.Targets[i].Artifact, ".tar.gz"):
 				r.Targets[i].Artifact = bin
-			} else {
+			default:
 				r.Targets[i].Artifact += "," + bin
 			}
 		}
 	}
 	for i := range r.ArtifactRows {
-		if strings.Contains(r.ArtifactRows[i].Name, osArch) && r.ArtifactRows[i].Status != "ok" {
+		if artifactMatchesTarget(r.ArtifactRows[i].Name, target) && r.ArtifactRows[i].Status != "ok" {
 			r.ArtifactRows[i].Status = "building"
 			r.ArtifactRows[i].Note = "built, awaiting package"
 		}
@@ -619,6 +716,11 @@ type Form struct {
 }
 
 func newReleaseForm(row ProjectRow) *Form {
+	asset := row.Asset
+	if asset == "" {
+		asset = "bundle"
+	}
+	pre := row.Prerelease
 	return &Form{
 		Title:   "release " + row.Name,
 		Action:  "release",
@@ -627,8 +729,11 @@ func newReleaseForm(row ProjectRow) *Form {
 		Fields: []Field{
 			{Key: "bump", Label: "Bump", Kind: "choice", Value: "patch", Options: []string{"patch", "minor", "major"}},
 			{Key: "tag", Label: "Tag (empty = from bump)", Kind: "text"},
+			{Key: "pre", Label: "Prerelease id (empty = config)", Kind: "text", Value: pre},
+			{Key: "stable", Label: "Stable (ignore prerelease)", Kind: "toggle"},
 			{Key: "targets", Label: "Targets", Kind: "readonly", Value: strings.Join(row.Targets, ",")},
 			{Key: "formats", Label: "Formats", Kind: "readonly", Value: strings.Join(row.Formats, ",")},
+			{Key: "asset", Label: "Asset mode", Kind: "readonly", Value: asset},
 			{Key: "draft", Label: "Draft", Kind: "toggle"},
 			{Key: "dry-run", Label: "Dry run", Kind: "toggle"},
 			{Key: "resume", Label: "Resume", Kind: "toggle"},
@@ -723,6 +828,10 @@ func (f *Form) Spec() JobSpec {
 			spec.Targets = fl.Value
 		case "formats":
 			spec.Formats = fl.Value
+		case "pre":
+			spec.Pre = strings.TrimSpace(fl.Value)
+		case "stable":
+			spec.Stable = fl.Bool
 		case "draft":
 			spec.Draft = fl.Bool
 		case "dry-run":
@@ -908,8 +1017,10 @@ func (s *Settings) rebuild() {
 	if s.Project != nil {
 		p := s.Project
 		s.Fields = append(s.Fields,
-			Field{Key: "project.adapter", Category: "Project", Label: "Build Adapter", Desc: "Language/build adapter used to compile this project", Kind: "choice", Value: p.Build.Adapter, Options: []string{"go", "rust", "node", "python", "shell", "generic"}},
-			Field{Key: "project.asset", Category: "Project", Label: "Asset Packaging Mode", Desc: "Bundle all binaries together or publish one archive per binary", Kind: "choice", Value: p.Build.Asset, Options: []string{"", "bundle", "per-bin"}},
+			Field{Key: "project.adapter", Category: "Project", Label: "Build Adapter", Desc: "Language/build adapter (multi for mixed-language workspaces with [[components]])", Kind: "choice", Value: p.Build.Adapter, Options: []string{"go", "rust", "node", "python", "shell", "generic", "multi"}},
+			Field{Key: "project.asset", Category: "Project", Label: "Asset Packaging Mode", Desc: "bundle all binaries in one archive, per-bin archives, or flat raw binaries named <artifact>-<os>-<arch>", Kind: "choice", Value: p.Build.Asset, Options: []string{"", "bundle", "per-bin", "flat"}},
+			Field{Key: "project.prerelease", Category: "Project", Label: "Prerelease Channel", Desc: "Prerelease identifier (e.g. beta) applied to releases and marked prerelease on the forge; use --stable to graduate", Kind: "text", Value: p.Prerelease},
+			Field{Key: "project.components", Category: "Project", Label: "Workspace Components", Desc: "Detected build units in [[components]] (edit ship.toml directly)", Kind: "readonly", Value: componentsLabel(p.Components)},
 			Field{Key: "project.targets", Category: "Project", Label: "Project Targets", Desc: "Override global OS/arch build matrix for this repo", Kind: "text", Value: strings.Join(p.Build.Targets, ",")},
 			Field{Key: "project.bins", Category: "Project", Label: "Binary Entries", Desc: "Comma-separated bin=pkg pairs to compile", Kind: "text", Value: strings.Join(p.Build.Bins, ",")},
 			Field{Key: "project.command", Category: "Project", Label: "Custom Build Command", Desc: "Overrides adapter with a custom shell command (generic mode)", Kind: "text", Value: p.Build.Command},
@@ -944,6 +1055,17 @@ func (s *Settings) rebuild() {
 	)
 }
 
+func componentsLabel(comps []config.Component) string {
+	if len(comps) == 0 {
+		return "(single adapter)"
+	}
+	parts := make([]string, 0, len(comps))
+	for _, c := range comps {
+		parts = append(parts, fmt.Sprintf("%s:%s", c.Name, c.Adapter))
+	}
+	return strings.Join(parts, ", ")
+}
+
 func splitList(v string) []string {
 	var out []string
 	for _, part := range strings.Split(v, ",") {
@@ -973,6 +1095,8 @@ func (s *Settings) Apply(f Field) error {
 		s.Project.Build.Adapter = f.Value
 	case "project.asset":
 		s.Project.Build.Asset = f.Value
+	case "project.prerelease":
+		s.Project.Prerelease = strings.TrimSpace(f.Value)
 	case "project.targets":
 		s.Project.Build.Targets = splitList(f.Value)
 	case "project.bins":
@@ -1013,15 +1137,15 @@ func (s *Settings) Apply(f Field) error {
 
 // Model is the whole UI state. Update is pure.
 type Model struct {
-	Version   string
-	Width     int
-	Height    int
-	NoColor   bool
-	Projects  []ProjectRow
-	Selected  int
-	Filter    string
-	Filtering bool
-	Screen    Screen
+	Version      string
+	Width        int
+	Height       int
+	NoColor      bool
+	Projects     []ProjectRow
+	Selected     int
+	Filter       string
+	Filtering    bool
+	Screen       Screen
 	Detail       []string
 	Log          []string
 	LogTimes     []string
@@ -1527,20 +1651,40 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 		if spec.Kind == "release" {
 			tag := spec.Tag
 			prevTag := ""
-			branch, adapterName, signKey, forge := "", "", "", ""
+			branch, adapterName, signKey, forge, asset := "", "", "", "", ""
+			var components []string
 			if row, ok := m.SelectedProject(); ok && row.Name == spec.Project {
 				prevTag = row.Latest
 				forge = row.Forge
+				adapterName = row.Adapter
+				asset = row.Asset
+				components = row.Components
 				if tag == "" {
-					tag = row.NextTag
+					pre := row.Prerelease
+					if spec.Stable {
+						pre = ""
+					} else if spec.Pre != "" {
+						pre = spec.Pre
+					}
+					if next, err := release.NextTagPre(row.Latest, spec.Bump, pre); err == nil {
+						tag = next
+					} else {
+						tag = row.NextTag
+					}
 				}
 			}
 			if m.Run != nil {
-				branch = m.Run.Branch
-				adapterName = m.Run.Adapter
-				signKey = m.Run.SignKey
+				if branch == "" {
+					branch = m.Run.Branch
+				}
+				if adapterName == "" {
+					adapterName = m.Run.Adapter
+				}
+				if signKey == "" {
+					signKey = m.Run.SignKey
+				}
 			}
-			m.Run = NewRunView(spec.Project, tag, splitList(spec.Targets), m.Detail)
+			m.Run = NewRunViewWith(spec.Project, tag, splitList(spec.Targets), m.Detail, asset, components)
 			m.Run.PrevTag = prevTag
 			m.Run.Bump = spec.Bump
 			m.Run.DryRun = spec.DryRun
@@ -1548,6 +1692,8 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 			m.Run.Adapter = adapterName
 			m.Run.SignKey = signKey
 			m.Run.Forge = forge
+			m.Run.Asset = asset
+			m.Run.Prerelease = strings.Contains(strings.TrimPrefix(tag, "v"), "-")
 			m.Run.Started = time.Now()
 		}
 		return m, []Effect{StartJob{Spec: spec}}

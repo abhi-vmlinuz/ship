@@ -12,13 +12,15 @@ import (
 )
 
 func runRelease(args []string, stdout, stderr io.Writer) int {
-	args = flagsFirst(args, "--tag", "--bump", "--targets", "--formats", "--notes-file")
+	args = flagsFirst(args, "--tag", "--bump", "--targets", "--formats", "--notes-file", "--pre")
 	fsx := flag.NewFlagSet("release", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	bump := fsx.String("bump", "patch", "patch|minor|major")
 	tagFlag := fsx.String("tag", "", "explicit tag")
 	targetsFlag := fsx.String("targets", "", "comma-separated os/arch targets")
 	formatsFlag := fsx.String("formats", "", "comma-separated package formats (deb,rpm,xbps)")
+	preFlag := fsx.String("pre", "", "prerelease identifier, e.g. beta (overrides ship.toml)")
+	stableFlag := fsx.Bool("stable", false, "cut a final release even if ship.toml sets prerelease")
 	draft := fsx.Bool("draft", false, "create a draft release")
 	dryRun := fsx.Bool("dry-run", false, "print commands only")
 	yes := fsx.Bool("yes", false, "no prompts")
@@ -39,7 +41,8 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	opts := release.Options{
-		Dir: dir, Tag: *tagFlag, Bump: *bump, Targets: *targetsFlag, Formats: splitComma(*formatsFlag), Draft: *draft,
+		Dir: dir, Tag: *tagFlag, Bump: *bump, Targets: *targetsFlag, Formats: splitComma(*formatsFlag),
+		Pre: *preFlag, Stable: *stableFlag, Draft: *draft,
 		DryRun: *dryRun, NotesFile: *notesFile, Resume: *resume, PublishOnly: *publishOnly,
 		NoCommit: *noCommit, Log: stderr,
 	}

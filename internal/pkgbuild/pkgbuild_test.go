@@ -2,10 +2,14 @@ package pkgbuild
 
 import (
 	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -213,8 +217,8 @@ func TestRpmValidatedByRpm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rpm -qip: %v", err)
 	}
-	for _, want := range []string{"Name        : demo", "Version     : 1.2.3", "Architecture: x86_64"} {
-		if !strings.Contains(string(out), want) {
+	for _, want := range []string{`(?m)^Name\s*:\s*demo$`, `(?m)^Version\s*:\s*1\.2\.3$`, `(?m)^Architecture\s*:\s*x86_64$`} {
+		if !regexp.MustCompile(want).Match(out) {
 			t.Fatalf("query missing %q:\n%s", want, out)
 		}
 	}
@@ -259,5 +263,176 @@ func TestRPMForeignArchSkips(t *testing.T) {
 	var skip *SkipError
 	if !errors.As(err, &skip) {
 		t.Fatalf("err = %v, want SkipError for a foreign arch", err)
+	}
+}
+
+func extraTestInput(t *testing.T) Input {
+	in := testInput(t)
+	in.Extras = []InstallFile{
+		{Path: "usr/share/bash-completion/completions/demo", Data: []byte("# bash completion\n"), Mode: 0o644},
+		{Path: "usr/share/fish/vendor_completions.d/demo.fish", Data: []byte("# fish completion\n"), Mode: 0o644},
+		{Path: "usr/share/zsh/site-functions/_demo", Data: []byte("# zsh completion\n"), Mode: 0o644},
+		{Path: "usr/share/man/man1/demo.1", Data: []byte(".TH demo 1\n"), Mode: 0o644},
+	}
+	return in
+}
+
+func debDataNames(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const magic = "!<arch>\n"
+	if !strings.HasPrefix(string(b), magic) {
+		t.Fatal("not an ar archive")
+	}
+	rest := b[len(magic):]
+	for len(rest) >= 60 {
+		name := strings.TrimSpace(string(rest[:16]))
+		sizeStr := strings.TrimSpace(string(rest[48:58]))
+		var size int
+		if _, err := fmt.Sscanf(sizeStr, "%d", &size); err != nil {
+			t.Fatalf("bad ar size %q", sizeStr)
+		}
+		data := rest[60 : 60+size]
+		if name == "data.tar.gz" {
+			gz, err := gzip.NewReader(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr := tar.NewReader(gz)
+			var names []string
+			for {
+				hdr, err := tr.Next()
+				if err != nil {
+					break
+				}
+				names = append(names, hdr.Name)
+			}
+			return names
+		}
+		rest = rest[60+size:]
+		if size%2 == 1 && len(rest) > 0 {
+			rest = rest[1:]
+		}
+	}
+	t.Fatal("data.tar.gz not found in deb")
+	return nil
+}
+
+func TestDebIncludesExtras(t *testing.T) {
+	p, err := Build("deb", extraTestInput(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := strings.Join(debDataNames(t, p), ",")
+	for _, want := range []string{
+		"usr/bin/demo",
+		"usr/share/bash-completion/completions/demo",
+		"usr/share/fish/vendor_completions.d/demo.fish",
+		"usr/share/zsh/vendor-completions/_demo",
+		"usr/share/man/man1/demo.1",
+	} {
+		if !strings.Contains(names, want) {
+			t.Fatalf("missing %q in deb payload: %s", want, names)
+		}
+	}
+}
+
+func TestXbpsIncludesExtras(t *testing.T) {
+	p, err := Build("xbps", extraTestInput(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := strings.Join(tarNames(t, p), ",")
+	for _, want := range []string{
+		"usr/bin/demo",
+		"usr/share/bash-completion/completions/demo",
+		"usr/share/fish/vendor_completions.d/demo.fish",
+		"usr/share/zsh/site-functions/_demo",
+		"usr/share/man/man1/demo.1",
+	} {
+		if !strings.Contains(names, want) {
+			t.Fatalf("missing %q in xbps payload: %s", want, names)
+		}
+	}
+	f, _ := os.Open(p)
+	defer f.Close()
+	tr := tar.NewReader(f)
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			t.Fatal("files.plist not found")
+		}
+		if hdr.Name == "files.plist" {
+			buf := make([]byte, hdr.Size)
+			tr.Read(buf)
+			s := string(buf)
+			if !strings.Contains(s, "usr/share/fish/vendor_completions.d/demo.fish") {
+				t.Fatalf("files.plist missing completion:\n%s", s)
+			}
+			break
+		}
+	}
+}
+
+func TestRpmIncludesExtras(t *testing.T) {
+	if _, err := exec.LookPath("rpmbuild"); err != nil {
+		t.Skip("rpmbuild not installed")
+	}
+	p, err := Build("rpm", extraTestInput(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("rpm"); err != nil {
+		return
+	}
+	out, err := exec.Command("rpm", "-qlp", p).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{
+		"/usr/bin/demo",
+		"/usr/share/bash-completion/completions/demo",
+		"/usr/share/fish/vendor_completions.d/demo.fish",
+		"/usr/share/zsh/site-functions/_demo",
+		"/usr/share/man/man1/demo.1",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %q in rpm payload:\n%s", want, s)
+		}
+	}
+}
+
+func TestDiscoverExtras(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "completions"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "man"), 0o755)
+	os.WriteFile(filepath.Join(dir, "completions", "tool.bash"), []byte("bash"), 0o644)
+	os.WriteFile(filepath.Join(dir, "completions", "tool.fish"), []byte("fish"), 0o644)
+	os.WriteFile(filepath.Join(dir, "completions", "tool.zsh"), []byte("zsh"), 0o644)
+	os.WriteFile(filepath.Join(dir, "man", "tool.1"), []byte("man"), 0o644)
+	extras, err := DiscoverExtras(dir, "tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, ex := range extras {
+		got[ex.Path] = true
+	}
+	for _, want := range []string{
+		"usr/share/bash-completion/completions/tool",
+		"usr/share/fish/vendor_completions.d/tool.fish",
+		"usr/share/zsh/site-functions/_tool",
+		"usr/share/man/man1/tool.1",
+	} {
+		if !got[want] {
+			t.Fatalf("missing %q in %+v", want, extras)
+		}
+	}
+	if extras2, err := DiscoverExtras(dir, "other"); err != nil || len(extras2) != 0 {
+		t.Fatalf("other extras = %+v, %v", extras2, err)
 	}
 }

@@ -35,7 +35,15 @@ type statusOut struct {
 	Adapter        string             `json:"adapter"`
 	Targets        []string           `json:"targets"`
 	Bins           []string           `json:"bins"`
+	Components     []statusComponent  `json:"components,omitempty"`
 	VersionSources []versionSourceOut `json:"version_sources"`
+}
+
+type statusComponent struct {
+	Name    string   `json:"name"`
+	Path    string   `json:"path"`
+	Adapter string   `json:"adapter"`
+	Bins    []string `json:"bins,omitempty"`
 }
 
 func runStatus(args []string, stdout, stderr io.Writer) int {
@@ -59,6 +67,9 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	if p, err := config.LoadProject(dir); err == nil {
 		st.Name, st.Forge, st.Owner, st.Repo = p.Name, p.Forge, p.Owner, p.Repo
 		st.Adapter, st.Targets, st.Bins = p.Build.Adapter, p.Build.Targets, p.Build.Bins
+		for _, c := range p.Components {
+			st.Components = append(st.Components, statusComponent{Name: c.Name, Path: c.Path, Adapter: c.Adapter, Bins: c.Bins})
+		}
 		for _, vf := range p.Version.Files {
 			src := versionSourceOut{Path: vf.Path, Pattern: vf.Pattern, Value: "?"}
 			if v, err := version.ReadIn(filepath.Join(dir, vf.Path), vf.Section, vf.Pattern); err == nil {
@@ -68,7 +79,15 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if repo, err := detect.Repo(dir); err == nil {
-		st.Forge, st.Owner, st.Repo = repo.Forge, repo.Owner, repo.Name
+		if st.Owner == "" {
+			st.Owner = repo.Owner
+		}
+		if st.Repo == "" {
+			st.Repo = repo.Name
+		}
+		if st.Forge == "" {
+			st.Forge = repo.Forge
+		}
 		st.Branch, st.Head, st.Dirty = repo.Branch, repo.Head, repo.Dirty
 		st.LatestTag = release.LatestTag(repo.Tags)
 		if st.Name == "" {
@@ -91,6 +110,9 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "  branch:   %s @ %s\n", st.Branch, st.Head)
 	fmt.Fprintf(stdout, "  latest:   %s (release: %s)\n", st.LatestTag, st.Release)
 	fmt.Fprintf(stdout, "  adapter:  %s %v\n", st.Adapter, st.Targets)
+	for _, c := range st.Components {
+		fmt.Fprintf(stdout, "  component: %s (%s, %s)\n", c.Name, c.Path, c.Adapter)
+	}
 	for _, src := range st.VersionSources {
 		fmt.Fprintf(stdout, "  version:  %s = %s (%s)\n", src.Path, src.Value, src.Pattern)
 	}

@@ -7,8 +7,10 @@ import (
 	"strings"
 )
 
+var placeholderRE = regexp.MustCompile(`\{\{(?:version|tag)\}\}`)
+
 func patternToRegexp(pattern string) *regexp.Regexp {
-	parts := strings.Split(pattern, "{{version}}")
+	parts := placeholderRE.Split(pattern, -1)
 	for i := range parts {
 		parts[i] = regexp.QuoteMeta(parts[i])
 	}

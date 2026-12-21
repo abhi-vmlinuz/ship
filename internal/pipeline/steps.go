@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/artifact"
+	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/detect"
 	"github.com/abhi-vmlinuz/ship/internal/pkgbuild"
 	"github.com/abhi-vmlinuz/ship/internal/provider"
 	"github.com/abhi-vmlinuz/ship/internal/sign"
@@ -95,14 +98,8 @@ func PreflightStep() Step {
 				}
 			}
 		}
-		if ad, ok := adapter.Get(rc.Project.Build.Adapter); ok {
-			if v, ok := ad.(adapter.TargetValidator); ok {
-				for _, tg := range rc.Targets {
-					if err := v.ValidateTarget(tg); err != nil {
-						return err
-					}
-				}
-			}
+		if err := validateTargets(rc); err != nil {
+			return err
 		}
 		key := rc.Project.Sign.Key
 		if key == "" {
@@ -116,6 +113,47 @@ func PreflightStep() Step {
 		}
 		return nil
 	}}
+}
+
+// validateTargets checks every target against the adapters that will build it.
+func validateTargets(rc *Context) error {
+	checked := map[string]bool{}
+	check := func(name string, ad adapter.Adapter) error {
+		v, ok := ad.(adapter.TargetValidator)
+		if !ok {
+			return nil
+		}
+		for _, tg := range rc.Targets {
+			key := name + "|" + tg.String()
+			if checked[key] {
+				continue
+			}
+			checked[key] = true
+			if err := v.ValidateTarget(tg); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(rc.Project.Components) > 0 {
+		for _, c := range rc.Project.Components {
+			ad, ok := adapter.Get(c.Adapter)
+			if !ok {
+				return fmt.Errorf("component %s: unknown adapter %q", c.Name, c.Adapter)
+			}
+			if _, err := os.Stat(filepath.Join(rc.Project.Path, c.Path)); err != nil {
+				return fmt.Errorf("component %s: %w", c.Name, err)
+			}
+			if err := check(c.Adapter, ad); err != nil {
+				return fmt.Errorf("component %s: %w", c.Name, err)
+			}
+		}
+		return nil
+	}
+	if ad, ok := adapter.Get(rc.Project.Build.Adapter); ok {
+		return check(rc.Project.Build.Adapter, ad)
+	}
+	return nil
 }
 
 func BumpStep() Step {
@@ -151,32 +189,84 @@ func BumpStep() Step {
 	}}
 }
 
+type buildUnit struct {
+	name    string
+	project config.Project
+	adapter adapter.Adapter
+}
+
+func buildUnits(rc *Context) ([]buildUnit, error) {
+	if len(rc.Project.Components) == 0 {
+		adapterName := rc.Project.Build.Adapter
+		if rc.Project.Build.Command != "" {
+			adapterName = "generic"
+		}
+		ad, ok := adapter.Get(adapterName)
+		if !ok {
+			return nil, fmt.Errorf("unknown adapter %q", rc.Project.Build.Adapter)
+		}
+		return []buildUnit{{name: rc.Project.Name, project: rc.Project, adapter: ad}}, nil
+	}
+	units := make([]buildUnit, 0, len(rc.Project.Components))
+	for _, c := range rc.Project.Components {
+		adapterName := c.Adapter
+		if c.Command != "" {
+			adapterName = "generic"
+		}
+		ad, ok := adapter.Get(adapterName)
+		if !ok {
+			return nil, fmt.Errorf("component %s: unknown adapter %q", c.Name, c.Adapter)
+		}
+		sub := rc.Project
+		sub.Path = filepath.Join(rc.Project.Path, c.Path)
+		sub.Build = rc.Project.Build
+		sub.Build.Adapter = adapterName
+		sub.Build.Bins = c.Bins
+		sub.Build.Command = c.Command
+		sub.Build.Env = append(append([]string{}, rc.Project.Build.Env...), c.Env...)
+		units = append(units, buildUnit{name: c.Name, project: sub, adapter: ad})
+	}
+	return units, nil
+}
+
 func BuildStep() Step {
 	return Step{Name: "build", Run: func(ctx context.Context, rc *Context) error {
-		ad, ok := adapter.Get(rc.Project.Build.Adapter)
-		if rc.Project.Build.Command != "" {
-			ad, ok = adapter.Get("generic")
-		}
-		if !ok {
-			return fmt.Errorf("unknown adapter %q", rc.Project.Build.Adapter)
+		units, err := buildUnits(rc)
+		if err != nil {
+			return err
 		}
 		rc.Artifacts = map[string][]adapter.Artifact{}
 		for _, t := range rc.Targets {
-			if rc.DryRun {
-				logf(rc, "would build %s for %s\n", rc.Project.Name, t)
-				continue
-			}
-			outDir := filepath.Join(rc.WorkDir, t.String())
-			if err := os.MkdirAll(outDir, 0o755); err != nil {
-				return err
-			}
-			arts, err := ad.Build(ctx, adapter.BuildRequest{Project: rc.Project, Target: t, Version: rc.Version, OutDir: outDir})
-			if err != nil {
-				return err
-			}
-			rc.Artifacts[t.String()] = arts
-			for _, a := range arts {
-				logf(rc, "built %s for %s\n", a.Name, t)
+			seen := map[string]bool{}
+			for _, u := range units {
+				if rc.DryRun {
+					logf(rc, "would build %s for %s\n", u.name, t)
+					continue
+				}
+				outDir := filepath.Join(rc.WorkDir, t.String())
+				if len(rc.Project.Components) > 0 {
+					outDir = filepath.Join(outDir, u.name)
+				}
+				if err := os.MkdirAll(outDir, 0o755); err != nil {
+					return err
+				}
+				arts, err := u.adapter.Build(ctx, adapter.BuildRequest{Project: u.project, Target: t, Version: rc.Version, OutDir: outDir})
+				if err != nil {
+					if len(units) > 1 {
+						return fmt.Errorf("%s: %w", u.name, err)
+					}
+					return err
+				}
+				for _, a := range arts {
+					if seen[a.Name] {
+						return fmt.Errorf("duplicate artifact %q from component %s", a.Name, u.name)
+					}
+					seen[a.Name] = true
+				}
+				rc.Artifacts[t.String()] = append(rc.Artifacts[t.String()], arts...)
+				for _, a := range arts {
+					logf(rc, "built %s for %s\n", a.Name, t)
+				}
 			}
 		}
 		return nil
@@ -214,14 +304,57 @@ func payloadEntries(projectPath string, files []string) ([]artifact.Entry, error
 	return entries, nil
 }
 
+func copyArtifact(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(dst, 0o755)
+}
+
 func PackageStep() Step {
 	return Step{Name: "package", Run: func(ctx context.Context, rc *Context) error {
 		payload, err := payloadEntries(rc.Project.Path, rc.Project.Payload.Files)
 		if err != nil {
 			return err
 		}
+		flat := rc.Project.Build.Asset == "flat"
 		for _, t := range rc.Targets {
 			arts := rc.Artifacts[t.String()]
+			if flat {
+				if len(arts) == 0 {
+					if rc.DryRun {
+						logf(rc, "would package flat binaries for %s\n", t)
+						continue
+					}
+					return fmt.Errorf("no artifacts for target %s", t)
+				}
+				for _, a := range arts {
+					dest := filepath.Join(rc.WorkDir, fmt.Sprintf("%s-%s-%s", a.Name, t.OS, t.Arch))
+					if rc.DryRun {
+						logf(rc, "would package %s\n", filepath.Base(dest))
+						continue
+					}
+					if err := copyArtifact(a.Path, dest); err != nil {
+						return err
+					}
+					logf(rc, "packaged %s\n", filepath.Base(dest))
+					rc.Assets = append(rc.Assets, dest)
+				}
+				continue
+			}
 			if len(arts) == 0 {
 				if rc.DryRun {
 					logf(rc, "would archive %s_%s_%s_%s.tar.gz\n", rc.Project.Name, rc.Version, t.OS, t.Arch)
@@ -270,26 +403,33 @@ func PackageStep() Step {
 				if len(arts) == 0 {
 					continue
 				}
-				if rc.DryRun {
-					logf(rc, "would build %s for %s\n", f, tg)
-					continue
+				for _, a := range arts {
+					if rc.DryRun {
+						logf(rc, "would build %s for %s (%s)\n", f, tg, a.Name)
+						continue
+					}
+					extras, err := pkgbuild.DiscoverExtras(rc.Project.Path, a.Name)
+					if err != nil {
+						return fmt.Errorf("%s: %w", f, err)
+					}
+					path, err := pkgbuild.Build(f, pkgbuild.Input{
+						Name: a.Name, Version: rc.Version, Arch: tg.Arch,
+						BinaryPath: a.Path, OutDir: rc.WorkDir,
+						Maintainer: rc.Project.Package.Maintainer, Description: rc.Project.Package.Description,
+						License: rc.Project.Package.License, Homepage: rc.Project.Package.Homepage,
+						Extras: extras,
+					})
+					var skip *pkgbuild.SkipError
+					if errors.As(err, &skip) {
+						logf(rc, "skipped %s for %s: %v\n", f, tg, skip)
+						continue
+					}
+					if err != nil {
+						return fmt.Errorf("%s: %w", f, err)
+					}
+					logf(rc, "packaged %s\n", filepath.Base(path))
+					rc.Assets = append(rc.Assets, path)
 				}
-				path, err := pkgbuild.Build(f, pkgbuild.Input{
-					Name: rc.Project.Name, Version: rc.Version, Arch: tg.Arch,
-					BinaryPath: arts[0].Path, OutDir: rc.WorkDir,
-					Maintainer: rc.Project.Package.Maintainer, Description: rc.Project.Package.Description,
-					License: rc.Project.Package.License, Homepage: rc.Project.Package.Homepage,
-				})
-				var skip *pkgbuild.SkipError
-				if errors.As(err, &skip) {
-					logf(rc, "skipped %s for %s: %v\n", f, tg, skip)
-					continue
-				}
-				if err != nil {
-					return fmt.Errorf("%s: %w", f, err)
-				}
-				logf(rc, "packaged %s\n", filepath.Base(path))
-				rc.Assets = append(rc.Assets, path)
 			}
 		}
 		sort.Strings(rc.Assets)
@@ -334,11 +474,31 @@ func SignStep() Step {
 	}}
 }
 
+// pushRemote picks the remote whose URL matches the project's forge, falling
+// back to origin (repos with both GitLab and GitHub remotes).
+func pushRemote(dir, forge string) string {
+	if forge != "" {
+		if out, err := git(dir, "remote", "-v"); err == nil {
+			for _, line := range strings.Split(out, "\n") {
+				fields := strings.Fields(line)
+				if len(fields) < 2 {
+					continue
+				}
+				if f, _, _, err := detect.ParseRemote(fields[1]); err == nil && f == forge {
+					return fields[0]
+				}
+			}
+		}
+	}
+	return "origin"
+}
+
 func TagStep() Step {
 	return Step{Name: "tag", Run: func(ctx context.Context, rc *Context) error {
 		dir := rc.Project.Path
+		remote := pushRemote(dir, rc.Project.Forge)
 		if rc.DryRun {
-			logf(rc, "would tag %s and push branch + tag\n", rc.Tag)
+			logf(rc, "would tag %s and push branch + tag to %s\n", rc.Tag, remote)
 			return nil
 		}
 		if key, err := git(dir, "config", "user.signingkey"); err != nil || strings.TrimSpace(key) == "" {
@@ -353,13 +513,13 @@ func TagStep() Step {
 		if err != nil {
 			return err
 		}
-		if out, err := gitRun(dir, "push", "origin", strings.TrimSpace(branch)); err != nil {
+		if out, err := gitRun(dir, "push", remote, strings.TrimSpace(branch)); err != nil {
 			return fmt.Errorf("git push: %v: %s", err, out)
 		}
-		if out, err := gitRun(dir, "push", "origin", rc.Tag); err != nil {
+		if out, err := gitRun(dir, "push", remote, rc.Tag); err != nil {
 			return fmt.Errorf("git push tag: %v: %s", err, out)
 		}
-		logf(rc, "tagged and pushed %s\n", rc.Tag)
+		logf(rc, "tagged and pushed %s to %s\n", rc.Tag, remote)
 		return nil
 	}}
 }
@@ -378,7 +538,7 @@ func PublishStep() Step {
 		}
 		r := provider.Release{
 			Owner: rc.Project.Owner, Repo: rc.Project.Repo,
-			Tag: rc.Tag, Title: rc.Tag, Notes: rc.Notes, Draft: rc.Draft,
+			Tag: rc.Tag, Title: rc.Tag, Notes: rc.Notes, Draft: rc.Draft, Prerelease: rc.Prerelease,
 		}
 		exists, err := rc.Provider.ReleaseExists(ctx, r.Owner, r.Repo, r.Tag)
 		if err != nil {

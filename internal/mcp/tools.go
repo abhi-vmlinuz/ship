@@ -45,7 +45,7 @@ var toolRegistry = []tool{
 	},
 	{
 		name:        "ship_project_status",
-		description: "Show one project's detail: path, git branch and head, tree state, latest tag, adapter targets and version sources. project is a registered name or a path and defaults to the current directory. Read-only.",
+		description: "Show one project's detail: path, git branch and head, tree state, latest tag, adapter targets, asset mode, prerelease channel, workspace components and version sources. project is a registered name or a path and defaults to the current directory. Read-only.",
 		schema: objectSchema(map[string]any{
 			"project": strProp("registered project name or path; defaults to the current directory"),
 		}),
@@ -71,12 +71,14 @@ var toolRegistry = []tool{
 	},
 	{
 		name:        "ship_release",
-		description: "Run the release pipeline for a project: bump version files, build, package, sign, tag and publish. Defaults to a dry run that prints what would happen; a real release only happens with dry_run=false and confirm=true. bump is patch (default), minor or major, and tag overrides bump. targets is a comma-separated os/arch list. publish_only retries the upload from the journal, resume continues a failed run, no_commit leaves the version bump uncommitted.",
+		description: "Run the release pipeline for a project: bump version files, build every component, package, sign, tag and publish. Defaults to a dry run that prints what would happen; a real release only happens with dry_run=false and confirm=true. bump is patch (default), minor or major, and tag overrides bump. A prerelease channel configured in ship.toml is kept (beta -> beta.1 -> beta.2); pre overrides it and stable graduates to a final tag, and prerelease tags are marked as prereleases on the forge. targets is a comma-separated os/arch list. publish_only retries the upload from the journal, resume continues a failed run, no_commit leaves the version bump uncommitted.",
 		schema: objectSchema(map[string]any{
 			"project":      strProp("registered project name or path; defaults to the current directory"),
 			"tag":          strProp("explicit tag, overriding bump"),
 			"bump":         map[string]any{"type": "string", "enum": []string{"patch", "minor", "major"}, "description": "semver component to bump (default patch)"},
 			"targets":      strProp("comma-separated os/arch targets, overriding project and global config"),
+			"pre":          strProp("prerelease identifier for the next tag, e.g. beta (overrides ship.toml)"),
+			"stable":       boolProp("cut a final tag even if ship.toml sets prerelease"),
 			"dry_run":      boolProp("run the pipeline without changing anything; defaults to true, and a real release also requires confirm=true"),
 			"draft":        boolProp("create a draft release"),
 			"resume":       boolProp("resume from the release journal"),
@@ -174,7 +176,10 @@ func runListProjects(context.Context, json.RawMessage) (string, error) {
 			name, forge = p.Name, p.Forge
 		}
 		if st, err := detect.Repo(path); err == nil {
-			forge, latest = st.Forge, release.LatestTag(st.Tags)
+			if forge == "" || forge == "?" {
+				forge = st.Forge
+			}
+			latest = release.LatestTag(st.Tags)
 			if st.Dirty {
 				tree = "dirty"
 			}
@@ -195,6 +200,7 @@ func runListProjects(context.Context, json.RawMessage) (string, error) {
 type versionSource struct {
 	Path    string `json:"path"`
 	Pattern string `json:"pattern"`
+	Section string `json:"section,omitempty"`
 	Value   string `json:"value"`
 }
 
@@ -219,22 +225,33 @@ func runProjectStatus(_ context.Context, raw json.RawMessage) (string, error) {
 	}
 	name, forge, owner, repoName := "", "?", "", ""
 	branch, head, latest, adapterName := "", "", "-", ""
+	asset, prerelease := "", ""
 	dirty := false
 	var targets, bins []string
+	var components []config.Component
 	var sources []versionSource
 	if p, err := config.LoadProject(dir); err == nil {
 		name, forge, owner, repoName = p.Name, p.Forge, p.Owner, p.Repo
-		adapterName, targets, bins = p.Build.Adapter, p.Build.Targets, p.Build.Bins
+		adapterName, asset, prerelease = p.Build.Adapter, p.Build.Asset, p.Prerelease
+		targets, bins, components = p.Build.Targets, p.Build.Bins, p.Components
 		for _, vf := range p.Version.Files {
 			value := "?"
 			if v, err := version.ReadIn(filepath.Join(dir, vf.Path), vf.Section, vf.Pattern); err == nil {
 				value = v
 			}
-			sources = append(sources, versionSource{Path: vf.Path, Pattern: vf.Pattern, Value: value})
+			sources = append(sources, versionSource{Path: vf.Path, Pattern: vf.Pattern, Section: vf.Section, Value: value})
 		}
 	}
 	if st, err := detect.Repo(dir); err == nil {
-		forge, owner, repoName = st.Forge, st.Owner, st.Name
+		if forge == "" || forge == "?" {
+			forge = st.Forge
+		}
+		if owner == "" {
+			owner = st.Owner
+		}
+		if repoName == "" {
+			repoName = st.Name
+		}
 		branch, head, dirty = st.Branch, st.Head, st.Dirty
 		latest = release.LatestTag(st.Tags)
 		if name == "" {
@@ -259,11 +276,28 @@ func runProjectStatus(_ context.Context, raw json.RawMessage) (string, error) {
 	fmt.Fprintf(&b, "  latest:   %s\n", latest)
 	fmt.Fprintf(&b, "  tree:     %s\n", tree)
 	fmt.Fprintf(&b, "  adapter:  %s %v\n", adapterName, targets)
+	if asset != "" {
+		fmt.Fprintf(&b, "  asset:    %s\n", asset)
+	}
+	if prerelease != "" {
+		fmt.Fprintf(&b, "  channel:  prerelease %s\n", prerelease)
+	}
 	if len(bins) > 0 {
 		fmt.Fprintf(&b, "  bins:     %v\n", bins)
 	}
+	for _, c := range components {
+		line := fmt.Sprintf("  component: %s (%s, %s)", c.Name, c.Path, c.Adapter)
+		if len(c.Bins) > 0 {
+			line += " bins " + strings.Join(c.Bins, ",")
+		}
+		fmt.Fprintln(&b, line)
+	}
 	for _, src := range sources {
-		fmt.Fprintf(&b, "  version:  %s = %s (%s)\n", src.Path, src.Value, src.Pattern)
+		pat := src.Pattern
+		if src.Section != "" {
+			pat = "[" + src.Section + "] " + pat
+		}
+		fmt.Fprintf(&b, "  version:  %s = %s (%s)\n", src.Path, src.Value, pat)
 	}
 	return b.String(), nil
 }
@@ -306,7 +340,7 @@ func runVersion(_ context.Context, raw json.RawMessage) (string, error) {
 			if err := version.BumpIn(filepath.Join(dir, vf.Path), vf.Section, vf.Pattern, v); err != nil {
 				return "", err
 			}
-			out.Sources = append(out.Sources, versionSource{Path: vf.Path, Pattern: vf.Pattern, Value: v})
+			out.Sources = append(out.Sources, versionSource{Path: vf.Path, Pattern: vf.Pattern, Section: vf.Section, Value: v})
 		}
 	} else {
 		for _, vf := range p.Version.Files {
@@ -314,7 +348,7 @@ func runVersion(_ context.Context, raw json.RawMessage) (string, error) {
 			if v, err := version.ReadIn(filepath.Join(dir, vf.Path), vf.Section, vf.Pattern); err == nil {
 				value = v
 			}
-			out.Sources = append(out.Sources, versionSource{Path: vf.Path, Pattern: vf.Pattern, Value: value})
+			out.Sources = append(out.Sources, versionSource{Path: vf.Path, Pattern: vf.Pattern, Section: vf.Section, Value: value})
 		}
 	}
 	if a.JSON {
@@ -327,7 +361,11 @@ func runVersion(_ context.Context, raw json.RawMessage) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "latest tag: %s\n", out.Tag)
 	for _, src := range out.Sources {
-		fmt.Fprintf(&b, "  %s = %s (%s)\n", src.Path, src.Value, src.Pattern)
+		pat := src.Pattern
+		if src.Section != "" {
+			pat = "[" + src.Section + "] " + pat
+		}
+		fmt.Fprintf(&b, "  %s = %s (%s)\n", src.Path, src.Value, pat)
 	}
 	return b.String(), nil
 }
@@ -337,6 +375,8 @@ type releaseArgs struct {
 	Tag         string `json:"tag"`
 	Bump        string `json:"bump"`
 	Targets     string `json:"targets"`
+	Pre         string `json:"pre"`
+	Stable      bool   `json:"stable"`
 	DryRun      *bool  `json:"dry_run"`
 	Draft       bool   `json:"draft"`
 	Resume      bool   `json:"resume"`
@@ -369,7 +409,7 @@ func runRelease(ctx context.Context, raw json.RawMessage) (string, error) {
 	dry, note := a.effectiveDryRun()
 	var log bytes.Buffer
 	opts := release.Options{
-		Dir: dir, Tag: a.Tag, Bump: a.Bump, Targets: a.Targets, Draft: a.Draft,
+		Dir: dir, Tag: a.Tag, Bump: a.Bump, Targets: a.Targets, Pre: a.Pre, Stable: a.Stable, Draft: a.Draft,
 		DryRun: dry, Resume: a.Resume, PublishOnly: a.PublishOnly, NoCommit: a.NoCommit,
 		Log: &log,
 	}
@@ -425,7 +465,7 @@ func init() {
 var extendedTools = []tool{
 	{
 		name:        "ship_add_project",
-		description: "Detect a repository and register it with ship, writing or merging its ship.toml. path defaults to the current directory. Mutates the registry and may write ship.toml.",
+		description: "Detect a repository and register it with ship, writing or merging its ship.toml. Mixed-language repos without a root manifest are detected as [[components]]. path defaults to the current directory. Mutates the registry and may write ship.toml.",
 		schema: objectSchema(map[string]any{
 			"path":  strProp("repository path; defaults to the current directory"),
 			"name":  strProp("project name override"),
@@ -435,7 +475,7 @@ var extendedTools = []tool{
 	},
 	{
 		name:        "ship_init_project",
-		description: "Write ship.toml for a repository without registering it. lang forces an adapter. Mutates the working tree.",
+		description: "Write ship.toml for a repository without registering it. Mixed-language repos are auto-detected as [[components]]; lang forces a single adapter. Mutates the working tree.",
 		schema: objectSchema(map[string]any{
 			"path": strProp("repository path; defaults to the current directory"),
 			"lang": strProp("force an adapter: go, rust, node, python, shell or generic"),
@@ -506,6 +546,12 @@ func runAddProject(_ context.Context, raw json.RawMessage) (string, error) {
 	if len(p.Build.Bins) > 0 {
 		fmt.Fprintf(&b, "bins: %s\n", strings.Join(p.Build.Bins, ","))
 	}
+	if p.Prerelease != "" {
+		fmt.Fprintf(&b, "prerelease: %s\n", p.Prerelease)
+	}
+	for _, c := range p.Components {
+		fmt.Fprintf(&b, "component: %s (%s, %s)\n", c.Name, c.Path, c.Adapter)
+	}
 	for _, c := range checks {
 		fmt.Fprintf(&b, "[check] %s\n", c)
 	}
@@ -535,6 +581,9 @@ func runInitProject(_ context.Context, raw json.RawMessage) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "wrote %s\n", filepath.Join(abs, "ship.toml"))
 	fmt.Fprintf(&b, "adapter: %s\n", p.Build.Adapter)
+	for _, c := range p.Components {
+		fmt.Fprintf(&b, "component: %s (%s, %s)\n", c.Name, c.Path, c.Adapter)
+	}
 	for _, c := range checks {
 		fmt.Fprintf(&b, "[check] %s\n", c)
 	}

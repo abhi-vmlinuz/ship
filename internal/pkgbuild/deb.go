@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -55,7 +56,20 @@ func buildDeb(in Input) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dataTar, err := tarGz([]tarFile{{Name: "./usr/bin/" + in.Name, Data: bin, Mode: 0o755}})
+	dataFiles := []tarFile{{Name: "./usr/bin/" + in.Name, Data: bin, Mode: 0o755}}
+	for _, ex := range in.Extras {
+		path := strings.TrimPrefix(filepath.ToSlash(ex.Path), "/")
+		// Debian zsh loads vendor completions from vendor-completions.
+		if strings.HasPrefix(path, "usr/share/zsh/site-functions/") {
+			path = "usr/share/zsh/vendor-completions/" + strings.TrimPrefix(path, "usr/share/zsh/site-functions/")
+		}
+		mode := ex.Mode
+		if mode == 0 {
+			mode = 0o644
+		}
+		dataFiles = append(dataFiles, tarFile{Name: "./" + path, Data: ex.Data, Mode: mode})
+	}
+	dataTar, err := tarGz(dataFiles)
 	if err != nil {
 		return "", err
 	}

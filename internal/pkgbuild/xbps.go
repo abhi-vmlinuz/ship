@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const plistHead = `<?xml version="1.0" encoding="UTF-8"?>
@@ -22,7 +23,6 @@ func buildXbps(in Input) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(bin)
 	pkgver := fmt.Sprintf("%s-%s_1", in.Name, in.Version)
 
 	props := plistHead + `<dict>
@@ -45,26 +45,42 @@ func buildXbps(in Input) (string, error) {
 </dict>
 </plist>
 `
+	var entries strings.Builder
+	add := func(path string, data []byte) {
+		sum := sha256.Sum256(data)
+		fmt.Fprintf(&entries, `		<dict>
+			<key>file</key>
+			<string>%s</string>
+			<key>sha256</key>
+			<string>%x</string>
+		</dict>
+`, path, sum)
+	}
+	binPath := "usr/bin/" + in.Name
+	add(binPath, bin)
+	payload := []tarFile{{Name: binPath, Data: bin, Mode: 0o755}}
+	for _, ex := range in.Extras {
+		path := strings.TrimPrefix(filepath.ToSlash(ex.Path), "/")
+		mode := ex.Mode
+		if mode == 0 {
+			mode = 0o644
+		}
+		add(path, ex.Data)
+		payload = append(payload, tarFile{Name: path, Data: ex.Data, Mode: mode})
+	}
 	files := plistHead + `<dict>
 	<key>conf_files</key>
 	<array></array>
 	<key>files</key>
 	<array>
-		<dict>
-			<key>file</key>
-			<string>usr/bin/` + in.Name + `</string>
-			<key>sha256</key>
-			<string>` + fmt.Sprintf("%x", sum) + `</string>
-		</dict>
-	</array>
+` + entries.String() + `	</array>
 </dict>
 </plist>
 `
 	dest := filepath.Join(in.OutDir, fmt.Sprintf("%s-%s_1.%s.xbps", in.Name, in.Version, arch))
-	err = tarTo(dest, []tarFile{
+	err = tarTo(dest, append([]tarFile{
 		{Name: "props.plist", Data: []byte(props), Mode: 0o644},
 		{Name: "files.plist", Data: []byte(files), Mode: 0o644},
-		{Name: "usr/bin/" + in.Name, Data: bin, Mode: 0o755},
-	})
+	}, payload...))
 	return dest, err
 }

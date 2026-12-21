@@ -28,6 +28,8 @@ type Options struct {
 	Bump        string
 	Targets     string
 	Formats     []string
+	Pre         string // prerelease identifier override, e.g. beta
+	Stable      bool   // ignore ship.toml prerelease and cut a final tag
 	Draft       bool
 	DryRun      bool
 	NotesFile   string
@@ -80,11 +82,18 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if repo, err := detect.Repo(opts.Dir); err == nil {
 			latest = LatestTag(repo.Tags)
 		}
-		tag, err = NextTag(latest, opts.Bump)
+		pre := p.Prerelease
+		if opts.Stable {
+			pre = ""
+		} else if opts.Pre != "" {
+			pre = opts.Pre
+		}
+		tag, err = NextTagPre(latest, opts.Bump, pre)
 		if err != nil {
 			return res, err
 		}
 	}
+	prerelease := semver.IsValid(tag) && semver.Prerelease(tag) != ""
 	version := strings.TrimPrefix(tag, "v")
 	res = Result{Project: p.Name, Tag: tag, DryRun: opts.DryRun}
 
@@ -128,7 +137,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 
 	rc := &pipeline.Context{
 		Project: p, Global: g, Tag: tag, Version: version, Targets: targets, Formats: opts.Formats,
-		Provider: prov, DryRun: opts.DryRun, Draft: opts.Draft, NoCommit: opts.NoCommit,
+		Provider: prov, DryRun: opts.DryRun, Draft: opts.Draft, Prerelease: prerelease, NoCommit: opts.NoCommit,
 		Notes: rcNotes, PublishOnly: opts.PublishOnly,
 		WorkDir: filepath.Join(config.StateDir(), p.Name, tag), Journal: journal, Log: opts.Log,
 	}
@@ -182,13 +191,15 @@ func LatestTag(tags []string) string {
 
 // NextTag returns the tag after applying bump to the latest tag.
 func NextTag(latest, bump string) (string, error) {
-	if latest == "" || latest == "-" {
-		return "v0.1.0", nil
+	return NextTagPre(latest, bump, "")
+}
+
+func bumpCore(latest, bump string) (string, error) {
+	base := strings.TrimPrefix(latest, "v")
+	if i := strings.IndexAny(base, "-+"); i >= 0 {
+		base = base[:i]
 	}
-	if !semver.IsValid(latest) {
-		return "", fmt.Errorf("latest tag %q is not semver", latest)
-	}
-	parts := strings.Split(strings.TrimPrefix(latest, "v"), ".")
+	parts := strings.Split(base, ".")
 	nums := make([]int, 3)
 	for i := 0; i < 3 && i < len(parts); i++ {
 		n, err := strconv.Atoi(parts[i])
@@ -210,6 +221,55 @@ func NextTag(latest, bump string) (string, error) {
 		return "", fmt.Errorf("unknown bump %q", bump)
 	}
 	return fmt.Sprintf("v%d.%d.%d", nums[0], nums[1], nums[2]), nil
+}
+
+// NextTagPre applies bump to latest. With a pre identifier it keeps a running
+// prerelease series (v0.1.2-beta -> v0.1.2-beta.1 -> v0.1.2-beta.2) or starts
+// a new one (v0.1.2 -> v0.1.3-beta). With no pre identifier it graduates a
+// prerelease to its final tag (v0.1.2-beta.2 -> v0.1.2).
+func NextTagPre(latest, bump, pre string) (string, error) {
+	if latest == "" || latest == "-" {
+		if pre != "" {
+			return "v0.1.0-" + pre, nil
+		}
+		return "v0.1.0", nil
+	}
+	if !semver.IsValid(latest) {
+		return "", fmt.Errorf("latest tag %q is not semver", latest)
+	}
+	latestPre := strings.TrimPrefix(semver.Prerelease(latest), "-")
+	if pre == "" {
+		if latestPre != "" && (bump == "" || bump == "patch") {
+			core := stripPreBuild(latest, latestPre)
+			return core, nil
+		}
+		return bumpCore(latest, bump)
+	}
+	if (bump == "" || bump == "patch") && (latestPre == pre || strings.HasPrefix(latestPre, pre+".")) {
+		next := pre + ".1"
+		if latestPre != pre {
+			n, err := strconv.Atoi(strings.TrimPrefix(latestPre, pre+"."))
+			if err != nil {
+				return "", fmt.Errorf("latest tag %q has a non-numeric prerelease suffix", latest)
+			}
+			next = fmt.Sprintf("%s.%d", pre, n+1)
+		}
+		core := stripPreBuild(latest, latestPre)
+		return core + "-" + next, nil
+	}
+	bumped, err := bumpCore(latest, bump)
+	if err != nil {
+		return "", err
+	}
+	return bumped + "-" + pre, nil
+}
+
+func stripPreBuild(tag, pre string) string {
+	t := tag
+	if i := strings.Index(t, "+"); i >= 0 {
+		t = t[:i]
+	}
+	return strings.TrimSuffix(t, "-"+pre)
 }
 
 // ResolveTargets picks flag > project > global > adapter defaults.

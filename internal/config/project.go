@@ -53,18 +53,31 @@ func (p ProjectPackage) EffectiveFormats() []string {
 	return p.Formats
 }
 
+// Component is one buildable unit inside a multi-language repo. Path is
+// relative to the project root; Bins and Command are interpreted inside it.
+type Component struct {
+	Name    string   `toml:"name"`
+	Path    string   `toml:"path"`
+	Adapter string   `toml:"adapter"`
+	Bins    []string `toml:"bins,omitempty"`
+	Command string   `toml:"command,omitempty"`
+	Env     []string `toml:"env,omitempty"`
+}
+
 // Project is a repo's ship.toml plus the directory it was loaded from.
 type Project struct {
-	Name    string         `toml:"name"`
-	Forge   string         `toml:"forge"`
-	Owner   string         `toml:"owner"`
-	Repo    string         `toml:"repo"`
-	Path    string         `toml:"-"`
-	Build   ProjectBuild   `toml:"build"`
-	Version ProjectVersion `toml:"version"`
-	Payload ProjectPayload `toml:"payload"`
-	Sign    ProjectSign    `toml:"sign"`
-	Package ProjectPackage `toml:"package"`
+	Name       string         `toml:"name"`
+	Forge      string         `toml:"forge"`
+	Owner      string         `toml:"owner"`
+	Repo       string         `toml:"repo"`
+	Prerelease string         `toml:"prerelease,omitempty"`
+	Path       string         `toml:"-"`
+	Build      ProjectBuild   `toml:"build"`
+	Components []Component    `toml:"components,omitempty"`
+	Version    ProjectVersion `toml:"version"`
+	Payload    ProjectPayload `toml:"payload"`
+	Sign       ProjectSign    `toml:"sign"`
+	Package    ProjectPackage `toml:"package"`
 }
 
 func LoadProject(dir string) (Project, error) {

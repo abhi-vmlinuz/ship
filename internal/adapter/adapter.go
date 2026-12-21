@@ -3,6 +3,9 @@ package adapter
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
@@ -96,6 +99,65 @@ func Detect(dir string) (*Detection, Adapter, bool) {
 		}
 	}
 	return nil, nil, false
+}
+
+// ComponentDetection is one buildable unit found in a subdirectory.
+type ComponentDetection struct {
+	Path      string
+	Detection *Detection
+	Adapter   Adapter
+}
+
+// HasManifest reports whether dir looks like a single-language project root.
+func HasManifest(dir string) bool {
+	for _, f := range []string{"go.mod", "Cargo.toml", "package.json", "pyproject.toml"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+var workspaceSkip = map[string]bool{
+	"vendor": true, "node_modules": true, "target": true, "dist": true,
+	"testdata": true, ".git": true,
+}
+
+// DetectComponent finds a manifest-backed adapter in dir, ignoring the shell
+// and generic fallbacks.
+func DetectComponent(dir string) (*Detection, Adapter, bool) {
+	for _, a := range registry {
+		if a.Name() == "shell" {
+			continue
+		}
+		if d, ok := a.Detect(dir); ok {
+			return d, a, true
+		}
+	}
+	return nil, nil, false
+}
+
+// DetectWorkspace scans immediate subdirectories of root for manifest-backed
+// components, used when the repo root itself has no language manifest.
+func DetectWorkspace(root string) []ComponentDetection {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	var out []ComponentDetection
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || strings.HasPrefix(name, ".") || workspaceSkip[name] {
+			continue
+		}
+		d, a, ok := DetectComponent(filepath.Join(root, name))
+		if !ok {
+			continue
+		}
+		out = append(out, ComponentDetection{Path: name, Detection: d, Adapter: a})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
 }
 
 func Get(name string) (Adapter, bool) {

@@ -53,6 +53,9 @@ func (githubProvider) CreateRelease(ctx context.Context, r Release) error {
 	if r.Draft {
 		args = append(args, "--draft")
 	}
+	if r.Prerelease {
+		args = append(args, "--prerelease")
+	}
 	if _, err := gh(ctx, r.Notes, args...); err != nil {
 		return fmt.Errorf("gh release create: %w", err)
 	}

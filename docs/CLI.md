@@ -106,6 +106,8 @@ ship release [project] [flags]
 | `--tag vX.Y.Z` | Explicit tag instead of a bump |
 | `--targets linux/amd64,linux/arm64` | Override the target matrix |
 | `--formats deb,rpm` | Package formats beside the tarball (`deb`, `rpm`, `xbps`) |
+| `--pre beta` | Prerelease identifier for the next tag; repeated runs auto-increment (`-beta`, `-beta.1`, ...) and mark the forge release prerelease |
+| `--stable` | Cut a final tag even when `ship.toml` sets `prerelease = "beta"` |
 | `--draft` | Create a draft release instead of publishing |
 | `--dry-run` | Print every step, change nothing, write no journal |
 | `--yes` | Skip the confirmation prompt |
@@ -231,7 +233,10 @@ the dashboard refreshes every few seconds.
 | doctor | `r` re-check, `esc` back |
 
 The release options form covers every `ship release` flag: bump, tag,
-targets, draft, dry-run, resume, publish-only, no-commit and a notes file.
+prerelease id, stable graduation, targets, asset mode, draft, dry-run, resume,
+publish-only, no-commit and a notes file. The dashboard also shows the
+prerelease channel, flat asset layout and workspace components for the selected
+project.
 The dashboard tracks each pipeline step, the build target matrix, produced
 artifacts, context info, the live log and the release notes preview for the
 selected project - seeded from its newest journal when idle, live during a
@@ -253,8 +258,12 @@ for AI assistants that want to drive ship. Tools: `ship_list_projects`,
 `ship_verify`, `ship_add_project`, `ship_init_project`, `ship_release_log`,
 `ship_journal`, `ship_notes` and `ship_config`. `ship_release` is a dry run by
 default; it only releases when called with `dry_run=false` and
-`confirm=true`. Every tool carries MCP annotations saying whether it is
-read-only or destructive. Logs never go to stdout, which carries the protocol.
+`confirm=true`. It accepts `pre` and `stable` to override or graduate the
+project's prerelease channel, and `ship_project_status` reports the asset
+mode, prerelease channel and workspace components. `ship_add_project` and
+`ship_init_project` detect mixed-language workspaces. Every tool carries MCP
+annotations saying whether it is read-only or destructive. Logs never go to
+stdout, which carries the protocol.
 
 ```sh
 ship mcp   # speak MCP on stdin/stdout
@@ -266,7 +275,9 @@ ship mcp   # speak MCP on stdin/stdout
 ship completion [bash|zsh|fish]
 ```
 
-Prints the completion script. The same files are installed by `make install`.
+Prints the completion script. The same files are installed by `make install`,
+and deb, rpm and xbps packages install conventional `completions/<name>.{bash,fish,zsh}`
+scripts and `man/<name>.1` under `/usr/share` when present in the project.
 
 ```sh
 source <(ship completion bash)

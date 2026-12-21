@@ -60,7 +60,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	case "show":
 		for _, vf := range p.Version.Files {
 			src := versionSourceOut{Path: vf.Path, Pattern: vf.Pattern, Value: "?"}
-			if v, err := version.Read(filepath.Join(dir, vf.Path), vf.Pattern); err == nil {
+			if v, err := version.ReadIn(filepath.Join(dir, vf.Path), vf.Section, vf.Pattern); err == nil {
 				src.Value = v
 			}
 			out.Sources = append(out.Sources, src)
@@ -76,7 +76,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		for _, vf := range p.Version.Files {
-			if err := version.Bump(filepath.Join(dir, vf.Path), vf.Pattern, newV); err != nil {
+			if err := version.BumpIn(filepath.Join(dir, vf.Path), vf.Section, vf.Pattern, newV); err != nil {
 				fmt.Fprintf(stderr, "ship: %v\n", err)
 				return 1
 			}

@@ -41,6 +41,9 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 	if len(p.Build.Bins) > 0 {
 		fmt.Fprintf(stdout, "  bins: %v\n", p.Build.Bins)
 	}
+	for _, c := range p.Components {
+		fmt.Fprintf(stdout, "  component: %s (%s, adapter %s)\n", c.Name, c.Path, c.Adapter)
+	}
 	for _, c := range checks {
 		fmt.Fprintf(stdout, "[check] %s\n", c)
 	}

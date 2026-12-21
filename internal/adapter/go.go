@@ -36,7 +36,13 @@ func (goAdapter) Detect(dir string) (*Detection, bool) {
 	cmd.Dir = dir
 	if out, err := cmd.Output(); err == nil {
 		for _, imp := range strings.Fields(string(out)) {
-			d.Bins = append(d.Bins, filepath.Base(imp)+"="+imp)
+			name := filepath.Base(imp)
+			if name == "cmd" || name == "main" {
+				if parent := filepath.Base(filepath.Dir(imp)); parent != "." && parent != string(filepath.Separator) {
+					name = parent
+				}
+			}
+			d.Bins = append(d.Bins, name+"="+imp)
 		}
 	}
 	if len(d.Bins) == 0 {
@@ -61,9 +67,13 @@ func (goAdapter) Detect(dir string) (*Detection, bool) {
 				return nil
 			}
 			for _, m := range goVersionRE.FindAllStringSubmatch(string(b), -1) {
+				placeholder := "{{version}}"
+				if strings.HasPrefix(m[1], "v") {
+					placeholder = "{{tag}}"
+				}
 				d.VersionSources = append(d.VersionSources, VersionSource{
 					Kind: VersionRegex, Path: rel,
-					Pattern: strings.Replace(m[0], m[1], "{{version}}", 1),
+					Pattern: strings.Replace(m[0], m[1], placeholder, 1),
 				})
 			}
 		case filepath.Base(path) == "Makefile":

@@ -23,14 +23,24 @@ func CollectProjects() []ProjectRow {
 	rows := make([]ProjectRow, 0, len(paths))
 	for _, path := range paths {
 		row := ProjectRow{Path: path, Latest: "-", NextTag: "?", Forge: "?"}
+		pre := ""
 		if p, err := config.LoadProject(path); err == nil {
 			row.Name, row.Forge, row.Targets = p.Name, p.Forge, p.Build.Targets
 			row.Formats = p.Package.EffectiveFormats()
+			row.Adapter = p.Build.Adapter
+			row.Asset = p.Build.Asset
+			row.Prerelease = p.Prerelease
+			for _, c := range p.Components {
+				row.Components = append(row.Components, c.Name)
+			}
+			pre = p.Prerelease
 		}
 		if st, err := detect.Repo(path); err == nil {
 			row.Latest = release.LatestTag(st.Tags)
 			row.Dirty = st.Dirty
-			row.Forge = st.Forge
+			if row.Forge == "" || row.Forge == "?" {
+				row.Forge = st.Forge
+			}
 			if row.Name == "" {
 				row.Name = st.Name
 			}
@@ -40,7 +50,7 @@ func CollectProjects() []ProjectRow {
 		if row.Name == "" {
 			row.Name = filepath.Base(path)
 		}
-		if next, err := release.NextTag(row.Latest, "patch"); err == nil {
+		if next, err := release.NextTagPre(row.Latest, "patch", pre); err == nil {
 			row.NextTag = next
 		}
 		row.Journal = journalSummary(row.Name)
@@ -52,9 +62,12 @@ func CollectProjects() []ProjectRow {
 // CollectRelease seeds the release panes from the newest journal and the
 // notes the next release would publish.
 func CollectRelease(row ProjectRow) *RunView {
-	r := NewRunView(row.Name, row.NextTag, row.Targets, nil)
+	r := NewRunViewWith(row.Name, row.NextTag, row.Targets, nil, row.Asset, row.Components)
 	r.PrevTag = row.Latest
 	r.Forge = row.Forge
+	r.Adapter = row.Adapter
+	r.Asset = row.Asset
+	r.Formats = row.Formats
 	if st, err := detect.Repo(row.Path); err == nil {
 		r.Branch = st.Branch
 		if st.Dirty {
@@ -117,23 +130,38 @@ func CollectRelease(row ProjectRow) *RunView {
 		}
 	}
 	for i := range r.Targets {
-		osArch := strings.ReplaceAll(r.Targets[i].Name, "/", "_")
-		found := false
-		for _, a := range r.Artifacts {
-			if strings.Contains(a, "_"+osArch+".tar.gz") {
-				r.Targets[i].Status = "ok"
-				r.Targets[i].Progress = 100
-				r.Targets[i].Artifact = a
-				found = true
-			}
+		matched := matchingTargetArtifacts(r.Artifacts, r.Targets[i].Name, r.Asset)
+		if len(matched) > 0 {
+			r.Targets[i].Status = "ok"
+			r.Targets[i].Progress = 100
+			r.Targets[i].Artifact = strings.Join(matched, ",")
+			continue
 		}
-		if !found && r.Tag != "" {
-			arch := expectedArchiveName(row.Name, r.Tag, r.Targets[i].Name)
-			r.Targets[i].Artifact = arch
-			ar := r.ensureArtifactRow(arch)
-			if ar.Status == "" {
-				ar.Status = "pending"
-				ar.Note = "queued"
+		if r.Tag != "" {
+			if r.Asset == "flat" {
+				names := row.Components
+				if len(names) == 0 {
+					names = []string{row.Name}
+				}
+				var expected []string
+				for _, n := range names {
+					arch := expectedFlatName(n, r.Targets[i].Name)
+					expected = append(expected, arch)
+					ar := r.ensureArtifactRow(arch)
+					if ar.Status == "" {
+						ar.Status = "pending"
+						ar.Note = "queued"
+					}
+				}
+				r.Targets[i].Artifact = strings.Join(expected, ",")
+			} else {
+				arch := expectedArchiveName(row.Name, r.Tag, r.Targets[i].Name)
+				r.Targets[i].Artifact = arch
+				ar := r.ensureArtifactRow(arch)
+				if ar.Status == "" {
+					ar.Status = "pending"
+					ar.Note = "queued"
+				}
 			}
 		}
 	}
@@ -168,6 +196,31 @@ func formatFileSize(path string) string {
 	default:
 		return fmt.Sprintf("%d B", info.Size())
 	}
+}
+
+// matchingTargetArtifacts returns journal assets belonging to one build target.
+func matchingTargetArtifacts(artifacts []string, target, asset string) []string {
+	var out []string
+	osName, arch, ok := strings.Cut(target, "/")
+	if !ok {
+		return nil
+	}
+	if asset == "flat" {
+		suffix := "-" + osName + "-" + arch
+		for _, a := range artifacts {
+			if strings.HasSuffix(a, suffix) {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	osArch := osName + "_" + arch
+	for _, a := range artifacts {
+		if strings.Contains(a, "_"+osArch+".tar.gz") {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // journalSummary describes the newest release journal for a project.
@@ -217,7 +270,20 @@ func CollectDetail(row ProjectRow) []string {
 		targets = p.Build.Targets
 	}
 	lines = append(lines, fmt.Sprintf("adapter  %s  targets %s", p.Build.Adapter, strings.Join(targets, ",")))
+	if p.Build.Asset != "" {
+		lines = append(lines, "asset    "+p.Build.Asset)
+	}
+	if p.Prerelease != "" {
+		lines = append(lines, "pre      "+p.Prerelease+"  (use --stable to graduate)")
+	}
 	lines = append(lines, fmt.Sprintf("latest   %s  next %s", row.Latest, row.NextTag))
+	for _, c := range p.Components {
+		line := fmt.Sprintf("component %s (%s, %s)", c.Name, c.Path, c.Adapter)
+		if len(c.Bins) > 0 {
+			line += " bins " + strings.Join(c.Bins, ",")
+		}
+		lines = append(lines, line)
+	}
 	for _, vf := range p.Version.Files {
 		v := "?"
 		if got, err := version.ReadIn(filepath.Join(row.Path, vf.Path), vf.Section, vf.Pattern); err == nil {
