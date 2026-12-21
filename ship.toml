@@ -24,3 +24,10 @@ install = ''
 
 [sign]
 key = '/home/elish4h/.config/ship/minisign.key'
+
+[package]
+formats = ['tar.gz', 'rpm', 'xbps']
+maintainer = 'Abhishek Vincent'
+description = ''
+license = 'Apache-2.0'
+homepage = 'https://github.com/abhi-vmlinuz/ship'
