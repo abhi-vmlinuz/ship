@@ -40,8 +40,16 @@ func Add(abs, name, forge string) (config.Project, []string, error) {
 	return p, checks, nil
 }
 
+// InitOptions configures Init.
+type InitOptions struct {
+	Dir     string
+	Lang    string
+	Formats []string // optional package formats beyond tar.gz
+}
+
 // Init detects a repo and writes ship.toml without registering it.
-func Init(dir, lang string) (config.Project, []string, error) {
+func Init(opts InitOptions) (config.Project, []string, error) {
+	dir := opts.Dir
 	if _, err := os.Stat(filepath.Join(dir, "ship.toml")); err == nil {
 		return config.Project{}, nil, fmt.Errorf("ship.toml already exists in %s", dir)
 	}
@@ -49,12 +57,22 @@ func Init(dir, lang string) (config.Project, []string, error) {
 	if err != nil {
 		return p, checks, err
 	}
-	if lang != "" {
-		a, ok := adapter.Get(lang)
+	if opts.Lang != "" {
+		a, ok := adapter.Get(opts.Lang)
 		if !ok {
-			return p, checks, fmt.Errorf("unknown adapter %q", lang)
+			return p, checks, fmt.Errorf("unknown adapter %q", opts.Lang)
 		}
 		p.Build.Adapter = a.Name()
+	}
+	if len(opts.Formats) > 0 {
+		p.Package.Formats = []string{"tar.gz"}
+		seen := map[string]bool{"tar.gz": true}
+		for _, f := range opts.Formats {
+			if !seen[f] {
+				seen[f] = true
+				p.Package.Formats = append(p.Package.Formats, f)
+			}
+		}
 	}
 	return writeConfig(dir, p, checks)
 }

@@ -528,7 +528,7 @@ func runInitProject(_ context.Context, raw json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p, checks, err := project.Init(abs, a.Lang)
+	p, checks, err := project.Init(project.InitOptions{Dir: abs, Lang: a.Lang})
 	if err != nil {
 		return "", err
 	}

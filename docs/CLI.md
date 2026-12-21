@@ -179,15 +179,17 @@ ship doctor --json
 ### ship init
 
 ```
-ship init [--lang LANG]
+ship init [--lang LANG] [--formats LIST]
 ```
 
 Writes `ship.toml` in the current repo without registering it. Use `ship add`
-afterwards (or instead).
+afterwards (or instead). In a terminal it asks which package formats to build
+beyond `tar.gz` (press Enter for none); `--formats` answers that for scripts.
 
 ```sh
 ship init
 ship init --lang rust
+ship init --formats deb,rpm
 ```
 
 ### ship tui
