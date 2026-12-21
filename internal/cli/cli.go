@@ -24,7 +24,6 @@ commands:
   log      release history
   init     wire the release convention into a repo
   mcp      run the MCP server on stdio
-  logo     print the ship logo
   completion  print shell completion (bash, zsh, fish)
   tui         interactive dashboard
 `
@@ -63,8 +62,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runInit(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(args[1:], stdout, stderr)
-	case "logo":
-		return runLogo(args[1:], stdout, stderr)
 	case "completion":
 		return runCompletion(args[1:], stdout, stderr)
 	case "tui":
