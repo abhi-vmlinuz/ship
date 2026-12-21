@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -167,6 +168,11 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 				Maintainer: p.Package.Maintainer, Description: p.Package.Description,
 				License: p.Package.License, Homepage: p.Package.Homepage,
 			})
+			var skip *pkgbuild.SkipError
+			if errors.As(err, &skip) {
+				logf(opts.Log, "skipped %s for %s: %v\n", f, target, skip)
+				continue
+			}
 			if err != nil {
 				return tag, fmt.Errorf("%s: %w", f, err)
 			}

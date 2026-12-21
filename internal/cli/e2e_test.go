@@ -50,7 +50,7 @@ echo fake > "$sig"
 
 	err := config.SaveProject(repo, config.Project{
 		Name: "demo", Forge: "local", Owner: "o", Repo: "r",
-		Build:   config.ProjectBuild{Adapter: "go", Bins: []string{"demo=."}, Targets: []string{"linux/amd64"}},
+		Build:   config.ProjectBuild{Adapter: "go", Bins: []string{"demo=."}, Targets: []string{"linux/amd64", "linux/arm64"}},
 		Version: config.ProjectVersion{Files: []config.VersionFile{{Path: "version.go", Pattern: `const Version = "{{version}}"`}}},
 		Sign:    config.ProjectSign{Key: key},
 	})
@@ -124,7 +124,7 @@ func TestAttachAddsPackagesToExistingRelease(t *testing.T) {
 
 	err := config.SaveProject(repo, config.Project{
 		Name: "demo", Forge: "local", Owner: "o", Repo: "r",
-		Build:   config.ProjectBuild{Adapter: "go", Bins: []string{"demo=."}, Targets: []string{"linux/amd64"}},
+		Build:   config.ProjectBuild{Adapter: "go", Bins: []string{"demo=."}, Targets: []string{"linux/amd64", "linux/arm64"}},
 		Version: config.ProjectVersion{Files: []config.VersionFile{{Path: "version.go", Pattern: `const Version = "{{version}}"`}}},
 		Sign:    config.ProjectSign{Key: key},
 	})
@@ -138,13 +138,34 @@ func TestAttachAddsPackagesToExistingRelease(t *testing.T) {
 	if code := Run([]string{"release", repo, "--tag", "v0.1.0", "--yes"}, &out, &errb); code != 0 {
 		t.Fatalf("release: exit %d: %s", code, errb.String())
 	}
+	formats := "deb"
+	if _, err := exec.LookPath("rpmbuild"); err == nil {
+		formats = "deb,rpm"
+	}
 	out.Reset()
 	errb.Reset()
-	if code := Run([]string{"attach", repo, "--tag", "v0.1.0", "--formats", "deb", "--yes"}, &out, &errb); code != 0 {
+	if code := Run([]string{"attach", repo, "--tag", "v0.1.0", "--formats", formats, "--yes"}, &out, &errb); code != 0 {
 		t.Fatalf("attach: exit %d: %s", code, errb.String())
 	}
-	if _, err := os.Stat(filepath.Join(dist, "v0.1.0", "demo_0.1.0_amd64.deb")); err != nil {
-		t.Fatalf("deb not attached: %v", err)
+	if entries, err := os.ReadDir(filepath.Join(dist, "v0.1.0")); err == nil {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Logf("release assets: %v", names)
+	}
+	for _, want := range []string{"demo_0.1.0_amd64.deb", "demo_0.1.0_arm64.deb"} {
+		if _, err := os.Stat(filepath.Join(dist, "v0.1.0", want)); err != nil {
+			t.Fatalf("%s not attached: %v", want, err)
+		}
+	}
+	if formats == "deb,rpm" {
+		if _, err := os.Stat(filepath.Join(dist, "v0.1.0", "demo-0.1.0-1.x86_64.rpm")); err != nil {
+			t.Fatalf("rpm not attached: %v", err)
+		}
+		if !strings.Contains(errb.String(), "skipped rpm for linux_arm64") {
+			t.Fatalf("arm64 rpm not skipped: %s", errb.String())
+		}
 	}
 	sums, err := os.ReadFile(filepath.Join(dist, "v0.1.0", "checksums.txt"))
 	if err != nil {

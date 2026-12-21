@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -279,6 +280,11 @@ func PackageStep() Step {
 					Maintainer: rc.Project.Package.Maintainer, Description: rc.Project.Package.Description,
 					License: rc.Project.Package.License, Homepage: rc.Project.Package.Homepage,
 				})
+				var skip *pkgbuild.SkipError
+				if errors.As(err, &skip) {
+					logf(rc, "skipped %s for %s: %v\n", f, tg, skip)
+					continue
+				}
 				if err != nil {
 					return fmt.Errorf("%s: %w", f, err)
 				}

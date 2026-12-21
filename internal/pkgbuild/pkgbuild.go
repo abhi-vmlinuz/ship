@@ -61,6 +61,12 @@ var (
 	rpmArch = map[string]string{"amd64": "x86_64", "arm64": "aarch64"}
 )
 
+// SkipError means a package cannot be built on this machine, e.g. an rpm
+// for another architecture; callers warn and continue.
+type SkipError struct{ Reason string }
+
+func (e *SkipError) Error() string { return e.Reason }
+
 // Build writes the package and returns its path.
 func Build(format string, in Input) (string, error) {
 	switch format {

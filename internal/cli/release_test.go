@@ -6,8 +6,10 @@ import (
 	"compress/gzip"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -211,5 +213,36 @@ func TestPreflightRejectsUnknownFormat(t *testing.T) {
 	err := pipeline.PreflightStep().Run(context.Background(), rc)
 	if err == nil || !strings.Contains(err.Error(), "msi") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestPackageStepSkipsForeignRPM(t *testing.T) {
+	if _, err := exec.LookPath("rpmbuild"); err != nil {
+		t.Skip("rpmbuild not installed")
+	}
+	foreign := "arm64"
+	if runtime.GOARCH == "arm64" {
+		foreign = "amd64"
+	}
+	work := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "x")
+	os.WriteFile(bin, []byte("bin"), 0o755)
+	var log strings.Builder
+	rc := &pipeline.Context{
+		Project:   config.Project{Name: "x", Path: t.TempDir(), Package: config.ProjectPackage{Formats: []string{"rpm"}}},
+		Version:   "0.2.0",
+		Targets:   []adapter.Target{{OS: "linux", Arch: foreign}},
+		Artifacts: map[string][]adapter.Artifact{"linux/" + foreign: {{Path: bin, Name: "x"}}},
+		WorkDir:   work,
+		Log:       &log,
+	}
+	if err := pipeline.PackageStep().Run(context.Background(), rc); err != nil {
+		t.Fatalf("package step failed instead of skipping: %v", err)
+	}
+	if len(rc.Assets) != 1 {
+		t.Fatalf("assets = %v", rc.Assets) // only the tarball
+	}
+	if !strings.Contains(log.String(), "skipped rpm") {
+		t.Fatalf("log = %q", log.String())
 	}
 }

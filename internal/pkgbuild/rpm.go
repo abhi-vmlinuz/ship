@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 )
 
 // buildRPM renders a spec around the prebuilt binary and calls rpmbuild.
@@ -15,6 +16,9 @@ func buildRPM(in Input) (string, error) {
 	arch, err := Arch("rpm", in.Arch)
 	if err != nil {
 		return "", err
+	}
+	if host := rpmArch[runtime.GOARCH]; host != "" && arch != host {
+		return "", &SkipError{Reason: fmt.Sprintf("rpm for %s needs an %s host; run attach there", arch, arch)}
 	}
 	top, err := os.MkdirTemp("", "ship-rpm-")
 	if err != nil {
@@ -27,13 +31,16 @@ func buildRPM(in Input) (string, error) {
 		}
 	}
 	desc := in.description()
+	url := ""
+	if in.Homepage != "" {
+		url = "URL: " + in.Homepage + "\n"
+	}
 	spec := fmt.Sprintf(`Name: %s
 Version: %s
 Release: 1
 Summary: %s
 License: %s
-URL: %s
-BuildArch: %s
+%sBuildArch: %s
 
 %%description
 %s
@@ -44,7 +51,7 @@ install -m 0755 %s %%{buildroot}/usr/bin/%s
 
 %%files
 /usr/bin/%s
-`, in.Name, in.Version, desc, in.license(), in.Homepage, arch, desc, in.BinaryPath, in.Name, in.Name)
+`, in.Name, in.Version, desc, in.license(), url, arch, desc, in.BinaryPath, in.Name, in.Name)
 	specPath := filepath.Join(top, "SPECS", in.Name+".spec")
 	if err := os.WriteFile(specPath, []byte(spec), 0o644); err != nil {
 		return "", err

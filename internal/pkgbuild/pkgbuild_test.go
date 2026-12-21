@@ -2,6 +2,7 @@ package pkgbuild
 
 import (
 	"archive/tar"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,6 +188,19 @@ func TestXbpsValidatedByXbpsRindex(t *testing.T) {
 	}
 }
 
+func TestRpmBuildWithoutOptionalMetadata(t *testing.T) {
+	if _, err := exec.LookPath("rpmbuild"); err != nil {
+		t.Skip("rpmbuild not installed")
+	}
+	in := testInput(t)
+	in.Homepage = ""
+	in.Maintainer = ""
+	in.Description = ""
+	if _, err := Build("rpm", in); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRpmValidatedByRpm(t *testing.T) {
 	if _, err := exec.LookPath("rpm"); err != nil {
 		t.Skip("rpm not installed")
@@ -228,5 +242,22 @@ func TestRpmBuildRealELF(t *testing.T) {
 	in.BinaryPath = bin
 	if _, err := Build("rpm", in); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRPMForeignArchSkips(t *testing.T) {
+	if _, err := exec.LookPath("rpmbuild"); err != nil {
+		t.Skip("rpmbuild not installed")
+	}
+	in := testInput(t)
+	if in.Arch == "amd64" {
+		in.Arch = "arm64"
+	} else {
+		in.Arch = "amd64"
+	}
+	_, err := Build("rpm", in)
+	var skip *SkipError
+	if !errors.As(err, &skip) {
+		t.Fatalf("err = %v, want SkipError for a foreign arch", err)
 	}
 }
