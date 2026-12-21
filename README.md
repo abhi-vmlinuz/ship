@@ -14,9 +14,12 @@ journaled, so a failed release resumes where it stopped instead of starting over
 Built for a fleet of small CLI tools in Go and Rust. GitHub Actions is optional;
 the machine you build on is enough.
 
+![ship dashboard](assets/screenshots/dashboard.png)
+
 ## Status
 
-Early. CLI only; a TUI over the same engine is planned.
+Early. One engine with three faces: the CLI, the TUI (`ship tui`) and an MCP
+server (`ship mcp`).
 
 ## Build
 
