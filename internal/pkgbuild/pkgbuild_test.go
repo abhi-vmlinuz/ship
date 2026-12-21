@@ -150,3 +150,58 @@ func TestRpmBuild(t *testing.T) {
 		t.Fatalf("path = %s", p)
 	}
 }
+
+func TestDebValidatedByDpkgDeb(t *testing.T) {
+	if _, err := exec.LookPath("dpkg-deb"); err != nil {
+		t.Skip("dpkg-deb not installed")
+	}
+	p, err := Build("deb", testInput(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("dpkg-deb", "--info", p).CombinedOutput()
+	if err != nil {
+		t.Fatalf("dpkg-deb --info: %v: %s", err, out)
+	}
+	for _, want := range []string{"Package: demo", "Version: 1.2.3", "Architecture: amd64"} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("info missing %q:\n%s", want, out)
+		}
+	}
+	contents, err := exec.Command("dpkg-deb", "--contents", p).CombinedOutput()
+	if err != nil || !strings.Contains(string(contents), "usr/bin/demo") {
+		t.Fatalf("contents: %v: %s", err, contents)
+	}
+}
+
+func TestXbpsValidatedByXbpsRindex(t *testing.T) {
+	if _, err := exec.LookPath("xbps-rindex"); err != nil {
+		t.Skip("xbps-rindex not installed")
+	}
+	p, err := Build("xbps", testInput(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("xbps-rindex", "-a", p).CombinedOutput(); err != nil {
+		t.Fatalf("xbps-rindex -a: %v: %s", err, out)
+	}
+}
+
+func TestRpmValidatedByRpm(t *testing.T) {
+	if _, err := exec.LookPath("rpm"); err != nil {
+		t.Skip("rpm not installed")
+	}
+	p, err := Build("rpm", testInput(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("rpm", "-qip", p).Output()
+	if err != nil {
+		t.Fatalf("rpm -qip: %v", err)
+	}
+	for _, want := range []string{"Name        : demo", "Version     : 1.2.3", "Architecture: x86_64"} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("query missing %q:\n%s", want, out)
+		}
+	}
+}
