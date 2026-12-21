@@ -26,7 +26,7 @@ install = ''
 key = '/home/elish4h/.config/ship/minisign.key'
 
 [package]
-formats = ['tar.gz', 'rpm', 'xbps']
+formats = ['tar.gz', 'deb', 'rpm', 'xbps']
 maintainer = 'Abhishek Vincent'
 description = ''
 license = 'Apache-2.0'
