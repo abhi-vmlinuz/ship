@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -14,6 +16,10 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/detect"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
+	"github.com/abhi-vmlinuz/ship/internal/history"
+	"github.com/abhi-vmlinuz/ship/internal/notes"
+	"github.com/abhi-vmlinuz/ship/internal/pipeline"
+	"github.com/abhi-vmlinuz/ship/internal/project"
 	"github.com/abhi-vmlinuz/ship/internal/release"
 	"github.com/abhi-vmlinuz/ship/internal/ui"
 	"github.com/abhi-vmlinuz/ship/internal/version"
@@ -25,6 +31,8 @@ type tool struct {
 	description string
 	schema      map[string]any
 	run         func(context.Context, json.RawMessage) (string, error)
+	readOnly    bool
+	destructive bool
 }
 
 var toolRegistry = []tool{
@@ -32,6 +40,7 @@ var toolRegistry = []tool{
 		name:        "ship_list_projects",
 		description: "List the projects registered with ship, with their forge, latest semver tag, git tree state and path. Read-only.",
 		schema:      objectSchema(nil),
+		readOnly:    true,
 		run:         runListProjects,
 	},
 	{
@@ -40,12 +49,14 @@ var toolRegistry = []tool{
 		schema: objectSchema(map[string]any{
 			"project": strProp("registered project name or path; defaults to the current directory"),
 		}),
-		run: runProjectStatus,
+		readOnly: true,
+		run:      runProjectStatus,
 	},
 	{
 		name:        "ship_doctor",
 		description: "Check the environment: required tools (git, gh, minisign), signing key, gh auth and every registered project. Read-only.",
 		schema:      objectSchema(nil),
+		readOnly:    true,
 		run:         runDoctor,
 	},
 	{
@@ -73,7 +84,8 @@ var toolRegistry = []tool{
 			"no_commit":    boolProp("do not commit the version bump"),
 			"confirm":      boolProp("must be true, together with dry_run=false, to perform a real release"),
 		}),
-		run: runRelease,
+		destructive: true,
+		run:         runRelease,
 	},
 	{
 		name:        "ship_verify",
@@ -82,7 +94,8 @@ var toolRegistry = []tool{
 			"project": strProp("registered project name or path; defaults to the current directory"),
 			"tag":     strProp("tag to verify; defaults to the latest semver tag"),
 		}),
-		run: runVerify,
+		readOnly: true,
+		run:      runVerify,
 	},
 }
 
@@ -103,6 +116,10 @@ func toolDefs() []map[string]any {
 			"name":        tl.name,
 			"description": tl.description,
 			"inputSchema": tl.schema,
+			"annotations": map[string]any{
+				"readOnlyHint": tl.readOnly, "destructiveHint": tl.destructive,
+				"idempotentHint": tl.readOnly, "openWorldHint": false,
+			},
 		})
 	}
 	return defs
@@ -397,4 +414,275 @@ func runVerify(ctx context.Context, raw json.RawMessage) (string, error) {
 		return summary + "\n" + lg, nil
 	}
 	return summary, nil
+}
+
+func init() {
+	toolRegistry = append(toolRegistry, extendedTools...)
+}
+
+// extendedTools cover the rest of ship's operations: onboarding, journals,
+// notes preview, history and global configuration.
+var extendedTools = []tool{
+	{
+		name:        "ship_add_project",
+		description: "Detect a repository and register it with ship, writing or merging its ship.toml. path defaults to the current directory. Mutates the registry and may write ship.toml.",
+		schema: objectSchema(map[string]any{
+			"path":  strProp("repository path; defaults to the current directory"),
+			"name":  strProp("project name override"),
+			"forge": strProp("forge override, e.g. github"),
+		}),
+		run: runAddProject,
+	},
+	{
+		name:        "ship_init_project",
+		description: "Write ship.toml for a repository without registering it. lang forces an adapter. Mutates the working tree.",
+		schema: objectSchema(map[string]any{
+			"path": strProp("repository path; defaults to the current directory"),
+			"lang": strProp("force an adapter: go, rust, node, python, shell or generic"),
+		}),
+		run: runInitProject,
+	},
+	{
+		name:        "ship_release_log",
+		description: "Recent successful releases recorded on this machine. Read-only.",
+		schema: objectSchema(map[string]any{
+			"limit": intProp("maximum entries, newest last; default 10"),
+			"json":  boolProp("return JSON instead of text"),
+		}),
+		run: releaseLog,
+	},
+	{
+		name:        "ship_journal",
+		description: "Read the newest release journal of a project: per-step status with errors, and the assets it produced. Read-only.",
+		schema: objectSchema(map[string]any{
+			"project": strProp("registered project name or path; defaults to the current directory"),
+		}),
+		run: journalTool,
+	},
+	{
+		name:        "ship_notes",
+		description: "Preview the release notes the next release would publish, grouped from conventional commits since the latest tag. Read-only.",
+		schema: objectSchema(map[string]any{
+			"project": strProp("registered project name or path; defaults to the current directory"),
+		}),
+		run: notesTool,
+	},
+	{
+		name:        "ship_config",
+		description: "Read or change the global ship configuration (targets, concurrency, signing key, public key). action=get returns it; action=set needs key and value and rewrites ~/.config/ship/config.toml.",
+		schema: objectSchema(map[string]any{
+			"action": map[string]any{"type": "string", "enum": []string{"get", "set"}, "description": "get or set"},
+			"key":    strProp("targets, concurrency, sign.key or sign.public_key"),
+			"value":  strProp("new value when setting"),
+		}),
+		run: configTool,
+	},
+}
+
+func runAddProject(_ context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Path  string `json:"path"`
+		Name  string `json:"name"`
+		Forge string `json:"forge"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	dir := a.Path
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	p, checks, err := project.Add(abs, a.Name, a.Forge)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "added %s (%s/%s/%s)\n", p.Name, p.Forge, p.Owner, p.Repo)
+	fmt.Fprintf(&b, "adapter: %s\ntargets: %s\n", p.Build.Adapter, strings.Join(p.Build.Targets, ","))
+	if len(p.Build.Bins) > 0 {
+		fmt.Fprintf(&b, "bins: %s\n", strings.Join(p.Build.Bins, ","))
+	}
+	for _, c := range checks {
+		fmt.Fprintf(&b, "[check] %s\n", c)
+	}
+	return b.String(), nil
+}
+
+func runInitProject(_ context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Path string `json:"path"`
+		Lang string `json:"lang"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	dir := a.Path
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	p, checks, err := project.Init(abs, a.Lang)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "wrote %s\n", filepath.Join(abs, "ship.toml"))
+	fmt.Fprintf(&b, "adapter: %s\n", p.Build.Adapter)
+	for _, c := range checks {
+		fmt.Fprintf(&b, "[check] %s\n", c)
+	}
+	return b.String(), nil
+}
+
+func releaseLog(_ context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Limit int  `json:"limit"`
+		JSON  bool `json:"json"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	if a.Limit <= 0 {
+		a.Limit = 10
+	}
+	entries, err := history.Read(filepath.Join(config.StateDir(), "history.jsonl"), a.Limit)
+	if err != nil {
+		return "", err
+	}
+	if a.JSON {
+		b, err := json.Marshal(entries)
+		return string(b), err
+	}
+	if len(entries) == 0 {
+		return "no releases recorded", nil
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		fmt.Fprintf(&b, "%s  %-12s %s\n", e.At, e.Project, e.Tag)
+	}
+	return b.String(), nil
+}
+
+// projectArg decodes {"project": ...} and resolves it to a directory.
+func projectArg(raw json.RawMessage) (string, error) {
+	var a struct {
+		Project string `json:"project"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	return resolveProject(a.Project)
+}
+
+func journalTool(_ context.Context, raw json.RawMessage) (string, error) {
+	dir, err := projectArg(raw)
+	if err != nil {
+		return "", err
+	}
+	p, err := config.LoadProject(dir)
+	if err != nil {
+		return "", err
+	}
+	tag, path := pipeline.LatestJournal(p.Name)
+	if path == "" {
+		return "", fmt.Errorf("no release journal for %s", p.Name)
+	}
+	j, err := pipeline.LoadJournal(path)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s\n", p.Name, tag)
+	names := make([]string, 0, len(j.Steps))
+	for n := range j.Steps {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		st := j.Steps[n]
+		line := fmt.Sprintf("%-9s %-9s %s", st.Status, n, st.Error)
+		fmt.Fprintln(&b, strings.TrimRight(line, " "))
+	}
+	if len(j.Assets) > 0 {
+		b.WriteString("assets:\n")
+		for _, a := range j.Assets {
+			fmt.Fprintf(&b, "  %s\n", filepath.Base(a))
+		}
+	}
+	return b.String(), nil
+}
+
+func notesTool(_ context.Context, raw json.RawMessage) (string, error) {
+	dir, err := projectArg(raw)
+	if err != nil {
+		return "", err
+	}
+	latest := ""
+	if repo, err := detect.Repo(dir); err == nil && len(repo.Tags) > 0 {
+		latest = release.LatestTag(repo.Tags)
+	}
+	return notes.Generate(dir, latest, "HEAD")
+}
+
+func configTool(_ context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Action string `json:"action"`
+		Key    string `json:"key"`
+		Value  string `json:"value"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return "", err
+	}
+	if a.Action == "" || a.Action == "get" {
+		b, err := json.MarshalIndent(g, "", "  ")
+		return string(b), err
+	}
+	if a.Action != "set" {
+		return "", fmt.Errorf("unknown action %q", a.Action)
+	}
+	switch a.Key {
+	case "targets":
+		g.Build.Targets = splitCSV(a.Value)
+	case "concurrency":
+		n, err := strconv.Atoi(a.Value)
+		if err != nil || n < 1 {
+			return "", fmt.Errorf("concurrency must be a positive number")
+		}
+		g.Build.Concurrency = n
+	case "sign.key":
+		g.Sign.Key = a.Value
+	case "sign.public_key":
+		g.Sign.PublicKey = a.Value
+	default:
+		return "", fmt.Errorf("unknown config key %q", a.Key)
+	}
+	if err := config.SaveGlobal(g); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s = %s", a.Key, a.Value), nil
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func intProp(desc string) map[string]any {
+	return map[string]any{"type": "integer", "description": desc}
 }

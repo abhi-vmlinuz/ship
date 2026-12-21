@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/history"
+	"github.com/abhi-vmlinuz/ship/internal/pipeline"
 )
 
 type rpcResponse struct {
@@ -350,5 +352,153 @@ func TestReleaseToolDefaultsToDryRun(t *testing.T) {
 	}
 	if strings.TrimSpace(string(out)) != "" {
 		t.Fatalf("dry run created tags: %s", out)
+	}
+}
+
+func toolAnnotations(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	resps := serveInput(t, requestLine(1, "initialize", map[string]any{}), requestLine(2, "tools/list", nil))
+	var list struct {
+		Tools []struct {
+			Name        string         `json:"name"`
+			Annotations map[string]any `json:"annotations"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(resps[1].Result, &list); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]any{}
+	for _, tl := range list.Tools {
+		out[tl.Name] = tl.Annotations
+	}
+	return out
+}
+
+func TestToolAnnotations(t *testing.T) {
+	ann := toolAnnotations(t)
+	if v, _ := ann["ship_list_projects"]["readOnlyHint"].(bool); !v {
+		t.Fatalf("list_projects not read-only: %v", ann["ship_list_projects"])
+	}
+	if v, _ := ann["ship_release"]["destructiveHint"].(bool); !v {
+		t.Fatalf("release not destructive: %v", ann["ship_release"])
+	}
+	if v, _ := ann["ship_release"]["readOnlyHint"].(bool); v {
+		t.Fatal("release marked read-only")
+	}
+	if _, ok := ann["ship_config"]; !ok {
+		t.Fatal("new tools missing from tools/list")
+	}
+}
+
+func runGitMCP(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+}
+
+func TestAddProjectTool(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	repo := t.TempDir()
+	runGitMCP(t, repo, "init", "-q")
+	runGitMCP(t, repo, "remote", "add", "origin", "git@github.com:me/r.git")
+	os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com/r\n"), 0o644)
+	resps := serveInput(t, requestLine(1, "initialize", map[string]any{}),
+		requestLine(2, "tools/call", callParams("ship_add_project", map[string]any{"path": repo})))
+	text, isErr := toolText(t, resps[1])
+	if isErr || !strings.Contains(text, "added") {
+		t.Fatalf("text = %q isErr = %v", text, isErr)
+	}
+	reg, _ := config.LoadRegistry()
+	if len(reg) != 1 || reg[0] != repo {
+		t.Fatalf("registry = %v", reg)
+	}
+}
+
+func TestInitProjectTool(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com/r\n"), 0o644)
+	resps := serveInput(t, requestLine(1, "initialize", map[string]any{}),
+		requestLine(2, "tools/call", callParams("ship_init_project", map[string]any{"path": repo})))
+	text, isErr := toolText(t, resps[1])
+	if isErr || !strings.Contains(text, "wrote") {
+		t.Fatalf("text = %q isErr = %v", text, isErr)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "ship.toml")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJournalAndNotesTools(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repo := t.TempDir()
+	runGitMCP(t, repo, "init", "-q")
+	runGitMCP(t, repo, "config", "user.email", "t@example.com")
+	runGitMCP(t, repo, "config", "user.name", "t")
+	os.WriteFile(filepath.Join(repo, "a.txt"), []byte("a"), 0o644)
+	runGitMCP(t, repo, "add", "-A")
+	runGitMCP(t, repo, "commit", "-q", "-m", "init")
+	runGitMCP(t, repo, "tag", "v0.1.0")
+	os.WriteFile(filepath.Join(repo, "b.txt"), []byte("b"), 0o644)
+	runGitMCP(t, repo, "add", "-A")
+	runGitMCP(t, repo, "commit", "-q", "-m", "feat: second thing")
+	if err := config.SaveProject(repo, config.Project{Name: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveRegistry([]string{repo}); err != nil {
+		t.Fatal(err)
+	}
+	j := &pipeline.Journal{Tag: "v0.1.0", Steps: map[string]pipeline.StepState{
+		"build": {Status: pipeline.StatusFailed, Error: "boom"},
+	}, Assets: []string{"/tmp/demo_0.1.0_linux_amd64.tar.gz"}}
+	if err := j.Save(pipeline.JournalPath("demo", "v0.1.0")); err != nil {
+		t.Fatal(err)
+	}
+
+	resps := serveInput(t, requestLine(1, "initialize", map[string]any{}),
+		requestLine(2, "tools/call", callParams("ship_journal", map[string]any{"project": "demo"})),
+		requestLine(3, "tools/call", callParams("ship_notes", map[string]any{"project": "demo"})))
+	text, isErr := toolText(t, resps[1])
+	if isErr || !strings.Contains(text, "build") || !strings.Contains(text, "boom") || !strings.Contains(text, "demo_0.1.0_linux_amd64.tar.gz") {
+		t.Fatalf("journal text = %q", text)
+	}
+	notesText, isErr := toolText(t, resps[2])
+	if isErr || !strings.Contains(notesText, "What changed") || !strings.Contains(notesText, "second thing") {
+		t.Fatalf("notes = %q isErr = %v", notesText, isErr)
+	}
+}
+
+func TestReleaseLogTool(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path := filepath.Join(config.StateDir(), "history.jsonl")
+	if err := history.Append(path, history.Entry{Project: "demo", Tag: "v0.1.0", At: "now"}); err != nil {
+		t.Fatal(err)
+	}
+	resps := serveInput(t, requestLine(1, "initialize", map[string]any{}),
+		requestLine(2, "tools/call", callParams("ship_release_log", map[string]any{"limit": 1})))
+	text, isErr := toolText(t, resps[1])
+	if isErr || !strings.Contains(text, "v0.1.0") || !strings.Contains(text, "demo") {
+		t.Fatalf("text = %q", text)
+	}
+}
+
+func TestConfigTool(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	resps := serveInput(t, requestLine(1, "initialize", map[string]any{}),
+		requestLine(2, "tools/call", callParams("ship_config", map[string]any{"action": "get"})),
+		requestLine(3, "tools/call", callParams("ship_config", map[string]any{"action": "set", "key": "concurrency", "value": "8"})))
+	if text, _ := toolText(t, resps[1]); !strings.Contains(text, "linux/amd64") {
+		t.Fatalf("get = %q", text)
+	}
+	if text, isErr := toolText(t, resps[2]); isErr || !strings.Contains(text, "concurrency = 8") {
+		t.Fatalf("set = %q", text)
+	}
+	g, err := config.LoadGlobal()
+	if err != nil || g.Build.Concurrency != 8 {
+		t.Fatalf("global = %+v %v", g, err)
 	}
 }

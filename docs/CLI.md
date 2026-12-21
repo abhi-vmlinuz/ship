@@ -225,10 +225,12 @@ ship mcp
 
 Runs a Model Context Protocol server on stdio (newline-delimited JSON-RPC 2.0),
 for AI assistants that want to drive ship. Tools: `ship_list_projects`,
-`ship_project_status`, `ship_doctor`, `ship_version`, `ship_release` and
-`ship_verify`. `ship_release` is a dry run by default; it only releases when
-called with `dry_run=false` and `confirm=true`. Logs never go to stdout, which
-carries the protocol.
+`ship_project_status`, `ship_doctor`, `ship_version`, `ship_release`,
+`ship_verify`, `ship_add_project`, `ship_init_project`, `ship_release_log`,
+`ship_journal`, `ship_notes` and `ship_config`. `ship_release` is a dry run by
+default; it only releases when called with `dry_run=false` and
+`confirm=true`. Every tool carries MCP annotations saying whether it is
+read-only or destructive. Logs never go to stdout, which carries the protocol.
 
 ```sh
 ship mcp   # speak MCP on stdin/stdout
