@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,25 @@ func TestLoadProjectRejectsUnknownKeys(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "ship.toml"), []byte("nmae = \"typo\"\n"), 0o644)
 	if _, err := LoadProject(dir); err == nil {
 		t.Fatal("want error for unknown key")
+	}
+}
+
+func TestPackageConfig(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ship.toml"), []byte("[package]\nformats = [\"deb\", \"rpm\"]\nmaintainer = \"me\"\n"), 0o644)
+	p, err := LoadProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(p.Package.Formats, ",") != "deb,rpm" || p.Package.Maintainer != "me" {
+		t.Fatalf("package = %+v", p.Package)
+	}
+}
+
+func TestEffectiveFormatsDefaults(t *testing.T) {
+	var pk ProjectPackage
+	if got := strings.Join(pk.EffectiveFormats(), ","); got != "tar.gz" {
+		t.Fatalf("formats = %q", got)
 	}
 }
 

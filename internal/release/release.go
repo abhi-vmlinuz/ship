@@ -27,6 +27,7 @@ type Options struct {
 	Tag         string
 	Bump        string
 	Targets     string
+	Formats     []string
 	Draft       bool
 	DryRun      bool
 	NotesFile   string
@@ -126,7 +127,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	}
 
 	rc := &pipeline.Context{
-		Project: p, Global: g, Tag: tag, Version: version, Targets: targets,
+		Project: p, Global: g, Tag: tag, Version: version, Targets: targets, Formats: opts.Formats,
 		Provider: prov, DryRun: opts.DryRun, Draft: opts.Draft, NoCommit: opts.NoCommit,
 		Notes: rcNotes, PublishOnly: opts.PublishOnly,
 		WorkDir: filepath.Join(config.StateDir(), p.Name, tag), Journal: journal, Log: opts.Log,

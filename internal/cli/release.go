@@ -12,12 +12,13 @@ import (
 )
 
 func runRelease(args []string, stdout, stderr io.Writer) int {
-	args = flagsFirst(args, "--tag", "--bump", "--targets", "--notes-file")
+	args = flagsFirst(args, "--tag", "--bump", "--targets", "--formats", "--notes-file")
 	fsx := flag.NewFlagSet("release", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	bump := fsx.String("bump", "patch", "patch|minor|major")
 	tagFlag := fsx.String("tag", "", "explicit tag")
 	targetsFlag := fsx.String("targets", "", "comma-separated os/arch targets")
+	formatsFlag := fsx.String("formats", "", "comma-separated package formats (deb,rpm,xbps)")
 	draft := fsx.Bool("draft", false, "create a draft release")
 	dryRun := fsx.Bool("dry-run", false, "print commands only")
 	yes := fsx.Bool("yes", false, "no prompts")
@@ -38,7 +39,7 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	opts := release.Options{
-		Dir: dir, Tag: *tagFlag, Bump: *bump, Targets: *targetsFlag, Draft: *draft,
+		Dir: dir, Tag: *tagFlag, Bump: *bump, Targets: *targetsFlag, Formats: splitComma(*formatsFlag), Draft: *draft,
 		DryRun: *dryRun, NotesFile: *notesFile, Resume: *resume, PublishOnly: *publishOnly,
 		NoCommit: *noCommit, Log: stderr,
 	}
@@ -56,6 +57,17 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "released %s %s\n", res.Project, res.Tag)
 	return 0
+}
+
+// splitComma splits a comma list, trimming blanks and dropping empties.
+func splitComma(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func confirm(r io.Reader, w io.Writer, prompt string) bool {

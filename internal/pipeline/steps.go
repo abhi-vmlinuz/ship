@@ -11,6 +11,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/artifact"
+	"github.com/abhi-vmlinuz/ship/internal/pkgbuild"
 	"github.com/abhi-vmlinuz/ship/internal/provider"
 	"github.com/abhi-vmlinuz/ship/internal/sign"
 	"github.com/abhi-vmlinuz/ship/internal/version"
@@ -42,6 +43,14 @@ func gitRun(dir string, args ...string) (string, error) {
 	return string(b), err
 }
 
+// effectiveFormats is the run override, else the project's, default tar.gz.
+func effectiveFormats(rc *Context) []string {
+	if len(rc.Formats) > 0 {
+		return rc.Formats
+	}
+	return rc.Project.Package.EffectiveFormats()
+}
+
 func PreflightStep() Step {
 	return Step{Name: "preflight", Run: func(ctx context.Context, rc *Context) error {
 		dir := rc.Project.Path
@@ -70,6 +79,19 @@ func PreflightStep() Step {
 			}
 			if exists {
 				return fmt.Errorf("release %s already exists", rc.Tag)
+			}
+		}
+		for _, f := range effectiveFormats(rc) {
+			if f == "tar.gz" {
+				continue
+			}
+			if !pkgbuild.Supported(f) {
+				return fmt.Errorf("unknown package format %q", f)
+			}
+			if tool := pkgbuild.Tool(f); tool != "" {
+				if _, err := exec.LookPath(tool); err != nil {
+					return fmt.Errorf("format %s needs %s on PATH", f, tool)
+				}
 			}
 		}
 		if ad, ok := adapter.Get(rc.Project.Build.Adapter); ok {
@@ -236,6 +258,32 @@ func PackageStep() Step {
 				}
 				logf(rc, "packaged %s\n", filepath.Base(dest))
 				rc.Assets = append(rc.Assets, dest)
+			}
+		}
+		for _, f := range effectiveFormats(rc) {
+			if f == "tar.gz" {
+				continue
+			}
+			for _, tg := range rc.Targets {
+				arts := rc.Artifacts[tg.String()]
+				if len(arts) == 0 {
+					continue
+				}
+				if rc.DryRun {
+					logf(rc, "would build %s for %s\n", f, tg)
+					continue
+				}
+				path, err := pkgbuild.Build(f, pkgbuild.Input{
+					Name: rc.Project.Name, Version: rc.Version, Arch: tg.Arch,
+					BinaryPath: arts[0].Path, OutDir: rc.WorkDir,
+					Maintainer: rc.Project.Package.Maintainer, Description: rc.Project.Package.Description,
+					License: rc.Project.Package.License, Homepage: rc.Project.Package.Homepage,
+				})
+				if err != nil {
+					return fmt.Errorf("%s: %w", f, err)
+				}
+				logf(rc, "packaged %s\n", filepath.Base(path))
+				rc.Assets = append(rc.Assets, path)
 			}
 		}
 		sort.Strings(rc.Assets)

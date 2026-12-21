@@ -177,3 +177,39 @@ func TestDryRunDoesNotLeakBuildEnv(t *testing.T) {
 		t.Fatalf("leaked env: %s", log.String())
 	}
 }
+
+func TestPackageStepBuildsDeb(t *testing.T) {
+	work := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "x")
+	os.WriteFile(bin, []byte("bin"), 0o755)
+	rc := &pipeline.Context{
+		Project:   config.Project{Name: "x", Path: t.TempDir(), Package: config.ProjectPackage{Formats: []string{"deb"}}},
+		Version:   "0.2.0",
+		Targets:   []adapter.Target{{OS: "linux", Arch: "amd64"}},
+		Artifacts: map[string][]adapter.Artifact{"linux/amd64": {{Path: bin, Name: "x"}}},
+		WorkDir:   work,
+	}
+	if err := pipeline.PackageStep().Run(context.Background(), rc); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, a := range rc.Assets {
+		if strings.HasSuffix(a, "x_0.2.0_amd64.deb") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("assets = %v", rc.Assets)
+	}
+}
+
+func TestPreflightRejectsUnknownFormat(t *testing.T) {
+	repo := initRepo(t)
+	key := filepath.Join(t.TempDir(), "minisign.key")
+	os.WriteFile(key, []byte("k"), 0o600)
+	rc := &pipeline.Context{Project: config.Project{Path: repo, Build: config.ProjectBuild{Adapter: "go"}, Sign: config.ProjectSign{Key: key}}, Tag: "v9.9.9", Formats: []string{"msi"}}
+	err := pipeline.PreflightStep().Run(context.Background(), rc)
+	if err == nil || !strings.Contains(err.Error(), "msi") {
+		t.Fatalf("err = %v", err)
+	}
+}

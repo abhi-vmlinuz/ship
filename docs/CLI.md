@@ -105,6 +105,7 @@ ship release [project] [flags]
 | `--bump patch\|minor\|major` | Next tag from the latest tag (default `patch`) |
 | `--tag vX.Y.Z` | Explicit tag instead of a bump |
 | `--targets linux/amd64,linux/arm64` | Override the target matrix |
+| `--formats deb,rpm` | Package formats beside the tarball (`deb`, `rpm`, `xbps`) |
 | `--draft` | Create a draft release instead of publishing |
 | `--dry-run` | Print every step, change nothing, write no journal |
 | `--yes` | Skip the confirmation prompt |
@@ -272,6 +273,13 @@ ldflags = "-X main.version={{version}}"
 
 [payload]
 files = ["man/", "completions/"]   # extra files inside the archive
+
+[package]                         # optional installable formats
+formats = ["tar.gz", "deb"]        # default: ["tar.gz"]
+maintainer = "Abhishek Vincent <you@example.com>"
+description = "interactive JSON query engine"
+license = "MIT"
+homepage = "https://github.com/abhi-vmlinuz/tquery"
 
 [sign]
 key = ""                  # empty falls back to the global key

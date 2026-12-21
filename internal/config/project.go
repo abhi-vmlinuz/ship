@@ -36,6 +36,23 @@ type ProjectSign struct {
 	Key string `toml:"key"`
 }
 
+// ProjectPackage selects the installable artifacts built beside the tarball.
+type ProjectPackage struct {
+	Formats     []string `toml:"formats"`
+	Maintainer  string   `toml:"maintainer"`
+	Description string   `toml:"description"`
+	License     string   `toml:"license"`
+	Homepage    string   `toml:"homepage"`
+}
+
+// EffectiveFormats is the configured list, defaulting to the tarball only.
+func (p ProjectPackage) EffectiveFormats() []string {
+	if len(p.Formats) == 0 {
+		return []string{"tar.gz"}
+	}
+	return p.Formats
+}
+
 // Project is a repo's ship.toml plus the directory it was loaded from.
 type Project struct {
 	Name    string         `toml:"name"`
@@ -47,6 +64,7 @@ type Project struct {
 	Version ProjectVersion `toml:"version"`
 	Payload ProjectPayload `toml:"payload"`
 	Sign    ProjectSign    `toml:"sign"`
+	Package ProjectPackage `toml:"package"`
 }
 
 func LoadProject(dir string) (Project, error) {

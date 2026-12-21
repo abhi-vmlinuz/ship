@@ -1,0 +1,75 @@
+package pkgbuild
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+// buildRPM renders a spec around the prebuilt binary and calls rpmbuild.
+func buildRPM(in Input) (string, error) {
+	if !hasTool("rpmbuild") {
+		return "", fmt.Errorf("rpm: rpmbuild not found")
+	}
+	arch, err := Arch("rpm", in.Arch)
+	if err != nil {
+		return "", err
+	}
+	top, err := os.MkdirTemp("", "ship-rpm-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(top)
+	for _, d := range []string{"SPECS", "BUILD", "RPMS", "SOURCES", "SRPMS", "BUILDROOT"} {
+		if err := os.MkdirAll(filepath.Join(top, d), 0o755); err != nil {
+			return "", err
+		}
+	}
+	desc := in.description()
+	spec := fmt.Sprintf(`Name: %s
+Version: %s
+Release: 1
+Summary: %s
+License: %s
+URL: %s
+BuildArch: %s
+
+%%description
+%s
+
+%%install
+mkdir -p %%{buildroot}/usr/bin
+install -m 0755 %s %%{buildroot}/usr/bin/%s
+
+%%files
+/usr/bin/%s
+`, in.Name, in.Version, desc, in.license(), in.Homepage, arch, desc, in.BinaryPath, in.Name, in.Name)
+	specPath := filepath.Join(top, "SPECS", in.Name+".spec")
+	if err := os.WriteFile(specPath, []byte(spec), 0o644); err != nil {
+		return "", err
+	}
+	cmd := exec.Command("rpmbuild", "-bb", "--target", arch, "--define", "_topdir "+top, specPath)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("rpmbuild: %v: %s", err, out)
+	}
+	matches, _ := filepath.Glob(filepath.Join(top, "RPMS", "*", "*.rpm"))
+	if len(matches) == 0 {
+		return "", fmt.Errorf("rpmbuild produced no rpm")
+	}
+	src, err := os.Open(matches[0])
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+	dest := filepath.Join(in.OutDir, filepath.Base(matches[0]))
+	dst, err := os.Create(dest)
+	if err != nil {
+		return "", err
+	}
+	defer dst.Close()
+	if _, err := dst.ReadFrom(src); err != nil {
+		return "", err
+	}
+	return dest, nil
+}

@@ -18,6 +18,7 @@ type Context struct {
 	Tag         string
 	Version     string
 	Targets     []adapter.Target
+	Formats     []string // package formats; empty uses the project's
 	Artifacts   map[string][]adapter.Artifact
 	Assets      []string
 	Notes       string

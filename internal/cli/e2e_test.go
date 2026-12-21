@@ -61,10 +61,10 @@ echo fake > "$sig"
 	run(t, repo, "git", "commit", "-q", "-m", "ship config")
 
 	var out, errb bytes.Buffer
-	if code := Run([]string{"release", repo, "--tag", "v0.1.0", "--yes"}, &out, &errb); code != 0 {
+	if code := Run([]string{"release", repo, "--tag", "v0.1.0", "--formats", "deb", "--yes"}, &out, &errb); code != 0 {
 		t.Fatalf("release exit = %d\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
 	}
-	for _, name := range []string{"demo_0.1.0_linux_amd64.tar.gz", "checksums.txt", "checksums.txt.minisig"} {
+	for _, name := range []string{"demo_0.1.0_linux_amd64.tar.gz", "demo_0.1.0_amd64.deb", "checksums.txt", "checksums.txt.minisig"} {
 		if _, err := os.Stat(filepath.Join(dist, "v0.1.0", name)); err != nil {
 			t.Fatalf("missing %s: %v", name, err)
 		}

@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 )
@@ -20,10 +22,11 @@ func Checks() []Check {
 	var checks []Check
 	add := func(name, status, detail string) { checks = append(checks, Check{name, status, detail}) }
 
+	add("os", "ok", distroInfo())
 	for _, tool := range []struct {
 		name     string
 		required bool
-	}{{"git", true}, {"gh", true}, {"minisign", true}, {"go", false}, {"cargo", false}} {
+	}{{"git", true}, {"gh", true}, {"minisign", true}, {"go", false}, {"cargo", false}, {"rpmbuild", false}} {
 		if _, err := exec.LookPath(tool.name); err != nil {
 			if tool.required {
 				add(tool.name, "missing", "not on PATH")
@@ -65,6 +68,21 @@ func Checks() []Check {
 		add(p, "ok", "registered")
 	}
 	return checks
+}
+
+// distroInfo names the OS and machine, e.g. "Void Linux x86_64".
+func distroInfo() string {
+	arch := runtime.GOARCH
+	b, err := os.ReadFile("/etc/os-release")
+	if err != nil {
+		return runtime.GOOS + "/" + arch
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "PRETTY_NAME="); ok {
+			return strings.Trim(v, "\"") + " " + arch
+		}
+	}
+	return runtime.GOOS + "/" + arch
 }
 
 // ExitCode is 1 when any check is missing, else 0.
