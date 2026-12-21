@@ -16,6 +16,7 @@ _ship() {
     'doctor:check the environment'
     'version:show or set the project version'
     'release:build, sign and publish a release'
+    'attach:add package formats to an existing release'
     'verify:verify a published release'
     'log:release history'
     'init:wire the release convention into a repo'
@@ -37,6 +38,8 @@ _ship() {
       _arguments '1:project:_ship_projects' '2:action:(show set)' ;;
     release)
       _arguments         '--bump[bump]:bump:(patch minor major)'         '--tag[tag]:tag:'         '--targets[targets]:targets:(linux/amd64 linux/arm64)'         '--draft[draft release]'         '--dry-run[dry run]'         '--yes[no prompts]'         '--notes-file[release notes]:file:_files'         '--resume[resume from journal]'         '--publish-only[publish only]'         '--no-commit[no commit]'         '1:project:_ship_projects' ;;
+    attach)
+      _arguments '--tag[tag]:tag:($(git tag --list 2>/dev/null))' '--formats[formats]:formats:(deb rpm xbps)' '--dry-run[dry run]' '--yes[no prompts]' '1:project:_ship_projects' ;;
     verify)
       _arguments '--tag[tag]:tag:($(git tag --list 2>/dev/null))' '1:project:_ship_projects' ;;
     log)

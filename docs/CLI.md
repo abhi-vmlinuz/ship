@@ -134,6 +134,24 @@ ship release tquery --publish-only    # assets are built and signed, upload only
 ship log tquery                      # what happened last time
 ```
 
+### ship attach
+
+```
+ship attach [project] [--tag TAG] [--formats LIST] [--dry-run] [--yes]
+```
+
+Adds package formats to a release that already exists, without a new tag.
+The binaries come from the published tarballs, so nothing is rebuilt from
+source. The existing assets are downloaded, the new packages are built, then
+`checksums.txt` is regenerated over every asset (old and new) and
+re-signed before the upload. Requested formats default to the project's
+`[package].formats`; the tag defaults to the latest release journal.
+
+```sh
+ship attach tquery --formats deb,rpm
+ship attach --tag v0.1.4 --formats xbps --dry-run
+```
+
 ### ship verify
 
 ```

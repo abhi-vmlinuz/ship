@@ -2,7 +2,7 @@
 
 complete -c ship -f
 
-set -l ship_commands add scan ls status doctor version release verify log init completion help
+set -l ship_commands add scan ls status doctor version release attach verify log init completion help
 complete -c ship -n "not __fish_seen_subcommand_from $ship_commands" -a "$ship_commands"
 
 function __ship_projects
@@ -10,7 +10,7 @@ function __ship_projects
 end
 
 # project name: first argument of commands that take one
-for cmd in status version release verify log
+for cmd in status version release attach verify log
     complete -c ship -n "__fish_seen_subcommand_from $cmd; and test (count (commandline -opc)) -eq 2; and not __fish_seen_subcommand_from show set" -a "(__ship_projects)"
 end
 
@@ -39,6 +39,11 @@ complete -c ship -n "__fish_seen_subcommand_from release" -l notes-file -d "Rele
 complete -c ship -n "__fish_seen_subcommand_from release" -l resume -d "Resume from journal"
 complete -c ship -n "__fish_seen_subcommand_from release" -l publish-only -d "Only upload the release"
 complete -c ship -n "__fish_seen_subcommand_from release" -l no-commit -d "Do not commit the version bump"
+
+complete -c ship -n "__fish_seen_subcommand_from attach" -l tag -d "Release tag" -x -a "(git tag --list 2>/dev/null)"
+complete -c ship -n "__fish_seen_subcommand_from attach" -l formats -d "Package formats" -x -a "deb rpm xbps"
+complete -c ship -n "__fish_seen_subcommand_from attach" -l dry-run -d "Print what would happen"
+complete -c ship -n "__fish_seen_subcommand_from attach" -l yes -d "No prompts"
 
 complete -c ship -n "__fish_seen_subcommand_from verify" -l tag -d "Tag to verify" -x -a "(git tag --list 2>/dev/null)"
 

@@ -39,6 +39,11 @@ Run the release pipeline. Flags: \fB\-\-bump\fR patch|minor|major,
 \fB\-\-yes\fR, \fB\-\-notes-file\fR, \fB\-\-resume\fR,
 \fB\-\-publish-only\fR, \fB\-\-no-commit\fR.
 .TP
+.B attach [project] [--tag TAG] [--formats LIST]
+Add package formats to an existing release: download its assets, build the
+new packages from the released tarballs, regenerate and re-sign
+checksums.txt over every asset, and upload what changed.
+.TP
 .B verify [project] [--tag TAG]
 Download a published release and verify its minisign signature and checksums.
 .TP

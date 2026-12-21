@@ -20,6 +20,7 @@ commands:
   doctor   check the environment
   version  show or set the project version
   release  build, sign and publish a release
+  attach   add package formats to an existing release
   verify   verify a published release
   log      release history
   init     wire the release convention into a repo
@@ -52,6 +53,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runVersion(args[1:], stdout, stderr)
 	case "release":
 		return runRelease(args[1:], stdout, stderr)
+	case "attach":
+		return runAttach(args[1:], stdout, stderr)
 	case "verify":
 		return runVerify(args[1:], stdout, stderr)
 	case "log":

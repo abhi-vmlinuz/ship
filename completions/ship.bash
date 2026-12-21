@@ -17,8 +17,10 @@ _ship_completions() {
             COMPREPLY=( $(compgen -W "go rust node python shell generic" -- "$cur") ); return 0 ;;
         --forge)
             COMPREPLY=( $(compgen -W "github" -- "$cur") ); return 0 ;;
+        --formats)
+            COMPREPLY=( $(compgen -W "deb rpm xbps" -- "$cur") ); return 0 ;;
         --tag)
-            if [ "$cmd" = verify ]; then
+            if [ "$cmd" = verify ] || [ "$cmd" = attach ]; then
                 COMPREPLY=( $(compgen -W "$(git tag --list 2>/dev/null)" -- "$cur") )
             fi
             return 0 ;;
@@ -32,6 +34,7 @@ _ship_completions() {
             scan)    opts="--add" ;;
             ls|status|doctor|version) opts="--json" ;;
             release) opts="--bump --tag --targets --draft --dry-run --yes --notes-file --resume --publish-only --no-commit" ;;
+            attach)  opts="--tag --formats --dry-run --yes" ;;
             verify)  opts="--tag" ;;
             log)     opts="-n --json" ;;
             init)    opts="--lang" ;;
@@ -42,7 +45,7 @@ _ship_completions() {
     fi
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "add scan ls status doctor version release verify log init completion help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "add scan ls status doctor version release attach verify log init completion help" -- "$cur") )
         return 0
     fi
 
@@ -51,7 +54,7 @@ _ship_completions() {
             COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ) ;;
         version)
             COMPREPLY=( $(compgen -W "show set" -- "$cur") ) ;;
-        status|release|verify|log)
+        status|release|attach|verify|log)
             COMPREPLY=( $(compgen -W "$(ship ls --json 2>/dev/null | grep -o '"name":"[^"]*"' | cut -d'"' -f4)" -- "$cur") ) ;;
     esac
 }
