@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -159,16 +158,11 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 
 // LatestJournalTag finds the most recent release journal for a project.
 func LatestJournalTag(project string) (string, error) {
-	matches, _ := filepath.Glob(filepath.Join(config.StateDir(), project, "v*.json"))
-	if len(matches) == 0 {
+	tag, _ := pipeline.LatestJournal(project)
+	if tag == "" {
 		return "", fmt.Errorf("no release journal for %s; pass --tag", project)
 	}
-	sort.Slice(matches, func(i, j int) bool {
-		fi, _ := os.Stat(matches[i])
-		fj, _ := os.Stat(matches[j])
-		return fi.ModTime().After(fj.ModTime())
-	})
-	return strings.TrimSuffix(filepath.Base(matches[0]), ".json"), nil
+	return tag, nil
 }
 
 // LatestTag returns the highest valid semver tag, or "-".

@@ -2,9 +2,7 @@ package tui
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
@@ -49,25 +47,11 @@ func CollectProjects() []ProjectRow {
 	return rows
 }
 
-// newestJournal finds a project's most recent release journal.
-func newestJournal(project string) (tag, path string) {
-	matches, _ := filepath.Glob(filepath.Join(config.StateDir(), project, "v*.json"))
-	if len(matches) == 0 {
-		return "", ""
-	}
-	sort.Slice(matches, func(i, j int) bool {
-		fi, _ := os.Stat(matches[i])
-		fj, _ := os.Stat(matches[j])
-		return fi.ModTime().After(fj.ModTime())
-	})
-	return strings.TrimSuffix(filepath.Base(matches[0]), ".json"), matches[0]
-}
-
 // CollectRelease seeds the release panes from the newest journal and the
 // notes the next release would publish.
 func CollectRelease(row ProjectRow) *RunView {
 	r := NewRunView(row.Name, "", row.Targets, nil)
-	tag, path := newestJournal(row.Name)
+	tag, path := pipeline.LatestJournal(row.Name)
 	if path != "" {
 		if j, err := pipeline.LoadJournal(path); err == nil {
 			r.Tag = tag
@@ -109,7 +93,7 @@ func CollectRelease(row ProjectRow) *RunView {
 
 // journalSummary describes the newest release journal for a project.
 func journalSummary(project string) string {
-	tag, path := newestJournal(project)
+	tag, path := pipeline.LatestJournal(project)
 	if path == "" {
 		return ""
 	}

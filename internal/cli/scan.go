@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+
+	"github.com/abhi-vmlinuz/ship/internal/project"
 )
 
 func runScan(args []string, stdout, stderr io.Writer) int {
@@ -38,11 +40,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		abs, _ := filepath.Abs(repo)
-		if _, _, err := addProject(abs, "", ""); err != nil {
-			fmt.Fprintf(stderr, "ship: %s: %v\n", repo, err)
-			continue
-		}
-		if err := registerPath(abs); err != nil {
+		if _, _, err := project.Add(abs, "", ""); err != nil {
 			fmt.Fprintf(stderr, "ship: %s: %v\n", repo, err)
 			continue
 		}

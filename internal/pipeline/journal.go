@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 )
@@ -34,6 +36,20 @@ type Journal struct {
 
 func JournalPath(project, tag string) string {
 	return filepath.Join(config.StateDir(), project, tag+".json")
+}
+
+// LatestJournal finds a project's most recent release journal.
+func LatestJournal(project string) (tag, path string) {
+	matches, _ := filepath.Glob(filepath.Join(config.StateDir(), project, "v*.json"))
+	if len(matches) == 0 {
+		return "", ""
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		fi, _ := os.Stat(matches[i])
+		fj, _ := os.Stat(matches[j])
+		return fi.ModTime().After(fj.ModTime())
+	})
+	return strings.TrimSuffix(filepath.Base(matches[0]), ".json"), matches[0]
 }
 
 func LoadJournal(path string) (*Journal, error) {
