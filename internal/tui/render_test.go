@@ -382,8 +382,9 @@ func TestReleaseFormPrereleaseAndFlatAsset(t *testing.T) {
 		t.Fatalf("asset field = %q", m.Form.Fields[idx["asset"]].Value)
 	}
 	m.Form.Fields[idx["stable"]].Bool = true
+	m.Form.Fields[idx["retag"]].Bool = true
 	spec := m.Form.Spec()
-	if spec.Pre != "beta" || !spec.Stable {
+	if spec.Pre != "beta" || !spec.Stable || !spec.Retag {
 		t.Fatalf("spec = %+v", spec)
 	}
 }

@@ -510,7 +510,11 @@ func TagStep() Step {
 		dir := rc.Project.Path
 		remote := pushRemote(dir, rc.Project.Forge)
 		if rc.DryRun {
-			logf(rc, "would tag %s and push branch + tag to %s\n", rc.Tag, remote)
+			if rc.Retag {
+				logf(rc, "would move tag %s to HEAD, force-push it to %s and overwrite its assets\n", rc.Tag, remote)
+			} else {
+				logf(rc, "would tag %s and push branch + tag to %s\n", rc.Tag, remote)
+			}
 			return nil
 		}
 		tagArgs := []string{"tag"}

@@ -254,7 +254,7 @@ Steps, each journaled:
 7. **Publish** - notes from commits since the last tag (conventional-commit groups, editable, `--notes-file` overrides), then create the release and upload assets (`--draft` supported).
 8. **Verify** - optional immediate re-download and check.
 
-Ordering rule: build and sign happen before the tag is pushed, so a failed build leaves no tag behind. If publishing fails after the push, `--publish-only` retries without rebuilding. Tags are never reused or force-moved.
+Ordering rule: build and sign happen before the tag is pushed, so a failed build leaves no tag behind. If publishing fails after the push, `--publish-only` retries without rebuilding. Tags are never reused or force-moved unless `--retag` is passed, which force-moves the tag and overwrites existing release assets after build and sign succeed.
 
 ## 14. Signing and trust
 

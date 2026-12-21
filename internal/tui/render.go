@@ -1009,6 +1009,9 @@ func (m Model) richContextLines(innerW int) []string {
 		if m.Run.Prerelease {
 			kv("Channel", "prerelease")
 		}
+		if m.Run.Retag {
+			kv("Retag", "force-move existing tag")
+		}
 		if m.Run.SignKey != "" {
 			kv("Key", m.Run.SignKey)
 		}
@@ -1688,7 +1691,7 @@ func (m Model) viewHelp(w, h int) string {
 		{"p / Tab", "open project switcher"},
 		{"t", "theme picker (16 themes, live preview)"},
 		{"/", "filter projects"},
-		{"r", "release options (bump, tag, prerelease/stable, targets, draft, dry-run, ...)"},
+		{"r", "release options (bump, tag, prerelease/stable, retag, targets, draft, dry-run, ...)"},
 		{"a", "attach packages to an existing release (ship attach)"},
 		{"V", "set the version of the selected project"},
 		{"v", "verify its latest release"},

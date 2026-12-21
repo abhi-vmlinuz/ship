@@ -66,8 +66,9 @@ The dashboard is the whole surface: a project column plus a pane grid -
 pipeline steps, build target matrix, context info, artifacts, live logs and a
 release notes preview - seeded from the newest journal when idle and updated
 live while a release runs. `x` aborts a running job. The release form covers
-every `ship release` flag (bump, tag, targets, draft, dry-run, resume,
-publish-only, no-commit, notes file). Settings edits the global config and the selected project's
+every `ship release` flag (bump, tag, prerelease/stable, targets, asset mode,
+draft, retag, dry-run, resume, publish-only, no-commit, notes file). Settings
+edits the global config and the selected project's
 `ship.toml` in place (`w` writes them back). Doctor reuses `internal/doctor`,
 the same checks as `ship doctor`. Version editing reuses the version package.
 

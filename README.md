@@ -47,6 +47,7 @@ ship status tquery             # one project in detail
 ship version tquery            # show version sources
 ship version tquery set 0.2.0  # bump them
 ship release tquery --bump minor
+ship release tquery --tag v0.2.0 --retag   # rebuild an existing release
 ship doctor                    # toolchains, keys, auth
 ```
 

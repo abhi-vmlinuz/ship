@@ -594,3 +594,38 @@ func TestReleaseToolPrereleaseAndStable(t *testing.T) {
 		t.Fatalf("stable dry run did not graduate beta:\n%s", text)
 	}
 }
+
+func TestReleaseToolRetagDryRun(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("SHIP_LOCAL_DIR", t.TempDir())
+	repo := initRepo(t)
+	runGitMCP(t, repo, "remote", "add", "origin", "git@github.com:me/demo.git")
+	key := filepath.Join(t.TempDir(), "minisign.key")
+	if err := os.WriteFile(key, []byte("k"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveGlobal(config.Global{Sign: config.SignConfig{Key: key}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveProject(repo, config.Project{
+		Name: "demo", Forge: "local", Owner: "o", Repo: "r",
+		Build: config.ProjectBuild{Adapter: "generic", Command: "true", Targets: []string{"linux/amd64"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAll(t, repo, "ship config")
+	gitIn(t, repo, "tag", "v0.1.0")
+
+	resps := serveInput(t, requestLine(1, "initialize", map[string]any{}),
+		requestLine(2, "tools/call", callParams("ship_release", map[string]any{
+			"project": repo, "tag": "v0.1.0", "retag": true, "targets": "linux/amd64",
+		})))
+	text, isErr := toolText(t, resps[1])
+	if isErr {
+		t.Fatalf("retag dry run failed: %s", text)
+	}
+	if !strings.Contains(text, "would move tag v0.1.0 to HEAD") {
+		t.Fatalf("retag dry run missing move message:\n%s", text)
+	}
+}

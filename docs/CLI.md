@@ -127,7 +127,14 @@ ship release tquery --bump minor
 ship release tquery --tag v0.2.0 --draft
 ship release tquery --targets linux/amd64
 ship release tquery --notes-file CHANGELOG.md
+ship release tquery --tag v0.2.0 --retag   # rebuild an existing tag in place
 ```
+
+`--retag` is destructive: it moves the tag to HEAD, force-pushes it, and
+overwrites existing release assets with the same names. Build and sign still
+finish before the tag moves, so a failed rebuild leaves the old tag untouched.
+Use it to replace a broken release; use `--publish-only` when only the upload
+failed.
 
 Recovering a failed release:
 
@@ -260,8 +267,9 @@ for AI assistants that want to drive ship. Tools: `ship_list_projects`,
 `ship_journal`, `ship_notes` and `ship_config`. `ship_release` is a dry run by
 default; it only releases when called with `dry_run=false` and
 `confirm=true`. It accepts `pre` and `stable` to override or graduate the
-project's prerelease channel, and `ship_project_status` reports the asset
-mode, prerelease channel and workspace components. `ship_add_project` and
+project's prerelease channel, and `retag=true` to force-move an existing tag
+and overwrite its assets. `ship_project_status` reports the asset mode,
+prerelease channel and workspace components. `ship_add_project` and
 `ship_init_project` detect mixed-language workspaces. Every tool carries MCP
 annotations saying whether it is read-only or destructive. Logs never go to
 stdout, which carries the protocol.

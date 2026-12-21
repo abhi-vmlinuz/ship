@@ -173,7 +173,7 @@ func TestReleaseFormHasEveryOption(t *testing.T) {
 	if m.Form == nil {
 		t.Fatal("no form")
 	}
-	for _, k := range []string{"bump", "tag", "targets", "draft", "dry-run", "resume", "publish-only", "no-commit", "notes"} {
+	for _, k := range []string{"bump", "tag", "pre", "stable", "targets", "formats", "asset", "draft", "retag", "dry-run", "resume", "publish-only", "no-commit", "notes"} {
 		fieldIndex(t, m.Form, k)
 	}
 }

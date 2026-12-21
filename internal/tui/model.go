@@ -240,6 +240,7 @@ type RunView struct {
 	Adapter      string
 	Asset        string
 	Prerelease   bool
+	Retag        bool
 	SignKey      string
 	JournalPath  string
 	Forge        string
@@ -1698,6 +1699,7 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 			m.Run.Forge = forge
 			m.Run.Asset = asset
 			m.Run.Prerelease = strings.Contains(strings.TrimPrefix(tag, "v"), "-")
+			m.Run.Retag = spec.Retag
 			m.Run.Started = time.Now()
 		}
 		return m, []Effect{StartJob{Spec: spec}}
