@@ -109,6 +109,7 @@ ship release [project] [flags]
 | `--pre beta` | Prerelease identifier for the next tag; repeated runs auto-increment (`-beta`, `-beta.1`, ...) and mark the forge release prerelease |
 | `--stable` | Cut a final tag even when `ship.toml` sets `prerelease = "beta"` |
 | `--draft` | Create a draft release instead of publishing |
+| `--retag` | Move an existing tag to HEAD, force-push it, and overwrite the existing release assets |
 | `--dry-run` | Print every step, change nothing, write no journal |
 | `--yes` | Skip the confirmation prompt |
 | `--notes-file FILE` | Use release notes from a file |
@@ -234,7 +235,7 @@ the dashboard refreshes every few seconds.
 
 The release options form covers every `ship release` flag: bump, tag,
 prerelease id, stable graduation, targets, asset mode, draft, dry-run, resume,
-publish-only, no-commit and a notes file. The dashboard also shows the
+publish-only, retag, no-commit and a notes file. The dashboard also shows the
 prerelease channel, flat asset layout and workspace components for the selected
 project.
 The dashboard tracks each pipeline step, the build target matrix, produced

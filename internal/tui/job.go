@@ -21,7 +21,7 @@ func RunJob(ctx context.Context, spec JobSpec, out chan<- Msg) {
 		_, err = release.Run(ctx, release.Options{
 			Dir: spec.Path, Tag: spec.Tag, Bump: spec.Bump, Targets: spec.Targets,
 			Formats: splitList(spec.Formats), Pre: spec.Pre, Stable: spec.Stable,
-			Draft: spec.Draft, DryRun: spec.DryRun, NotesFile: spec.NotesFile,
+			Draft: spec.Draft, Retag: spec.Retag, DryRun: spec.DryRun, NotesFile: spec.NotesFile,
 			Resume: spec.Resume, PublishOnly: spec.PublishOnly, NoCommit: spec.NoCommit,
 			Log: w,
 		})

@@ -22,6 +22,7 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	preFlag := fsx.String("pre", "", "prerelease identifier, e.g. beta (overrides ship.toml)")
 	stableFlag := fsx.Bool("stable", false, "cut a final release even if ship.toml sets prerelease")
 	draft := fsx.Bool("draft", false, "create a draft release")
+	retag := fsx.Bool("retag", false, "move an existing tag to HEAD, force-push it and overwrite existing assets")
 	dryRun := fsx.Bool("dry-run", false, "print commands only")
 	yes := fsx.Bool("yes", false, "no prompts")
 	notesFile := fsx.String("notes-file", "", "release notes file")
@@ -42,7 +43,7 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	}
 	opts := release.Options{
 		Dir: dir, Tag: *tagFlag, Bump: *bump, Targets: *targetsFlag, Formats: splitComma(*formatsFlag),
-		Pre: *preFlag, Stable: *stableFlag, Draft: *draft,
+		Pre: *preFlag, Stable: *stableFlag, Draft: *draft, Retag: *retag,
 		DryRun: *dryRun, NotesFile: *notesFile, Resume: *resume, PublishOnly: *publishOnly,
 		NoCommit: *noCommit, Log: stderr,
 	}

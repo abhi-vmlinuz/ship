@@ -192,6 +192,7 @@ type JobSpec struct {
 	Pre         string
 	Stable      bool
 	Draft       bool
+	Retag       bool
 	DryRun      bool
 	Resume      bool
 	PublishOnly bool
@@ -735,6 +736,7 @@ func newReleaseForm(row ProjectRow) *Form {
 			{Key: "formats", Label: "Formats", Kind: "readonly", Value: strings.Join(row.Formats, ",")},
 			{Key: "asset", Label: "Asset mode", Kind: "readonly", Value: asset},
 			{Key: "draft", Label: "Draft", Kind: "toggle"},
+			{Key: "retag", Label: "Retag existing tag", Kind: "toggle"},
 			{Key: "dry-run", Label: "Dry run", Kind: "toggle"},
 			{Key: "resume", Label: "Resume", Kind: "toggle"},
 			{Key: "publish-only", Label: "Publish only", Kind: "toggle"},
@@ -834,6 +836,8 @@ func (f *Form) Spec() JobSpec {
 			spec.Stable = fl.Bool
 		case "draft":
 			spec.Draft = fl.Bool
+		case "retag":
+			spec.Retag = fl.Bool
 		case "dry-run":
 			spec.DryRun = fl.Bool
 		case "resume":

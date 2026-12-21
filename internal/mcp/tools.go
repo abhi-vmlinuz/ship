@@ -71,7 +71,7 @@ var toolRegistry = []tool{
 	},
 	{
 		name:        "ship_release",
-		description: "Run the release pipeline for a project: bump version files, build every component, package, sign, tag and publish. Defaults to a dry run that prints what would happen; a real release only happens with dry_run=false and confirm=true. bump is patch (default), minor or major, and tag overrides bump. A prerelease channel configured in ship.toml is kept (beta -> beta.1 -> beta.2); pre overrides it and stable graduates to a final tag, and prerelease tags are marked as prereleases on the forge. targets is a comma-separated os/arch list. publish_only retries the upload from the journal, resume continues a failed run, no_commit leaves the version bump uncommitted.",
+		description: "Run the release pipeline for a project: bump version files, build every component, package, sign, tag and publish. Defaults to a dry run that prints what would happen; a real release only happens with dry_run=false and confirm=true. bump is patch (default), minor or major, and tag overrides bump. A prerelease channel configured in ship.toml is kept (beta -> beta.1 -> beta.2); pre overrides it and stable graduates to a final tag, and prerelease tags are marked as prereleases on the forge. targets is a comma-separated os/arch list. retag moves an existing tag to HEAD, force-pushes it and overwrites the existing release assets. publish_only retries the upload from the journal, resume continues a failed run, no_commit leaves the version bump uncommitted.",
 		schema: objectSchema(map[string]any{
 			"project":      strProp("registered project name or path; defaults to the current directory"),
 			"tag":          strProp("explicit tag, overriding bump"),
@@ -81,6 +81,7 @@ var toolRegistry = []tool{
 			"stable":       boolProp("cut a final tag even if ship.toml sets prerelease"),
 			"dry_run":      boolProp("run the pipeline without changing anything; defaults to true, and a real release also requires confirm=true"),
 			"draft":        boolProp("create a draft release"),
+			"retag":        boolProp("move an existing tag to HEAD, force-push it and overwrite the existing release assets"),
 			"resume":       boolProp("resume from the release journal"),
 			"publish_only": boolProp("only upload the release for the journal's tag"),
 			"no_commit":    boolProp("do not commit the version bump"),
@@ -379,6 +380,7 @@ type releaseArgs struct {
 	Stable      bool   `json:"stable"`
 	DryRun      *bool  `json:"dry_run"`
 	Draft       bool   `json:"draft"`
+	Retag       bool   `json:"retag"`
 	Resume      bool   `json:"resume"`
 	PublishOnly bool   `json:"publish_only"`
 	NoCommit    bool   `json:"no_commit"`
@@ -409,7 +411,7 @@ func runRelease(ctx context.Context, raw json.RawMessage) (string, error) {
 	dry, note := a.effectiveDryRun()
 	var log bytes.Buffer
 	opts := release.Options{
-		Dir: dir, Tag: a.Tag, Bump: a.Bump, Targets: a.Targets, Pre: a.Pre, Stable: a.Stable, Draft: a.Draft,
+		Dir: dir, Tag: a.Tag, Bump: a.Bump, Targets: a.Targets, Pre: a.Pre, Stable: a.Stable, Draft: a.Draft, Retag: a.Retag,
 		DryRun: dry, Resume: a.Resume, PublishOnly: a.PublishOnly, NoCommit: a.NoCommit,
 		Log: &log,
 	}

@@ -70,9 +70,11 @@ func PreflightStep() Step {
 		} else if strings.TrimSpace(out) != "" {
 			return fmt.Errorf("working tree is dirty: commit or stash first")
 		}
+		tagExists := false
 		if _, err := git(dir, "rev-parse", "-q", "--verify", "refs/tags/"+rc.Tag); err == nil {
-			return fmt.Errorf("tag %s already exists", rc.Tag)
+			tagExists = true
 		}
+		releaseExists := false
 		if rc.Provider != nil {
 			if err := rc.Provider.AuthStatus(ctx); err != nil {
 				return err
@@ -81,7 +83,17 @@ func PreflightStep() Step {
 			if err != nil {
 				return err
 			}
-			if exists {
+			releaseExists = exists
+		}
+		if rc.Retag {
+			if !tagExists && !releaseExists {
+				return fmt.Errorf("tag %s does not exist to retag", rc.Tag)
+			}
+		} else {
+			if tagExists {
+				return fmt.Errorf("tag %s already exists", rc.Tag)
+			}
+			if releaseExists {
 				return fmt.Errorf("release %s already exists", rc.Tag)
 			}
 		}
@@ -501,12 +513,17 @@ func TagStep() Step {
 			logf(rc, "would tag %s and push branch + tag to %s\n", rc.Tag, remote)
 			return nil
 		}
+		tagArgs := []string{"tag"}
+		if rc.Retag {
+			tagArgs = append(tagArgs, "-f")
+		}
 		if key, err := git(dir, "config", "user.signingkey"); err != nil || strings.TrimSpace(key) == "" {
 			logf(rc, "warning: no tag signing key configured, creating annotated tag\n")
-			if out, err := gitRun(dir, "tag", "-a", rc.Tag, "-m", rc.Tag); err != nil {
-				return fmt.Errorf("git tag: %v: %s", err, out)
-			}
-		} else if out, err := gitRun(dir, "tag", "-s", rc.Tag, "-m", rc.Tag); err != nil {
+			tagArgs = append(tagArgs, "-a", rc.Tag, "-m", rc.Tag)
+		} else {
+			tagArgs = append(tagArgs, "-s", rc.Tag, "-m", rc.Tag)
+		}
+		if out, err := gitRun(dir, tagArgs...); err != nil {
 			return fmt.Errorf("git tag: %v: %s", err, out)
 		}
 		branch, err := git(dir, "symbolic-ref", "--short", "HEAD")
@@ -516,10 +533,19 @@ func TagStep() Step {
 		if out, err := gitRun(dir, "push", remote, strings.TrimSpace(branch)); err != nil {
 			return fmt.Errorf("git push: %v: %s", err, out)
 		}
-		if out, err := gitRun(dir, "push", remote, rc.Tag); err != nil {
+		pushArgs := []string{"push"}
+		if rc.Retag {
+			pushArgs = append(pushArgs, "--force")
+		}
+		pushArgs = append(pushArgs, remote, rc.Tag)
+		if out, err := gitRun(dir, pushArgs...); err != nil {
 			return fmt.Errorf("git push tag: %v: %s", err, out)
 		}
-		logf(rc, "tagged and pushed %s to %s\n", rc.Tag, remote)
+		verb := "tagged and pushed"
+		if rc.Retag {
+			verb = "moved and force-pushed"
+		}
+		logf(rc, "%s %s to %s\n", verb, rc.Tag, remote)
 		return nil
 	}}
 }

@@ -246,3 +246,58 @@ func TestPackageStepSkipsForeignRPM(t *testing.T) {
 		t.Fatalf("log = %q", log.String())
 	}
 }
+
+func TestPreflightRetagAllowsExistingTag(t *testing.T) {
+	repo := initRepo(t)
+	run(t, repo, "git", "tag", "v1.0.0")
+	key := filepath.Join(t.TempDir(), "minisign.key")
+	if err := os.WriteFile(key, []byte("k"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rc := &pipeline.Context{
+		Project: config.Project{Path: repo, Name: "x"}, Tag: "v1.0.0", Retag: true,
+		Global: config.Global{Sign: config.SignConfig{Key: key}},
+	}
+	if err := pipeline.PreflightStep().Run(context.Background(), rc); err != nil {
+		t.Fatalf("retag preflight: %v", err)
+	}
+	rc.Provider = existingRelease{}
+	if err := pipeline.PreflightStep().Run(context.Background(), rc); err != nil {
+		t.Fatalf("retag preflight with existing release: %v", err)
+	}
+}
+
+func TestTagStepRetagMovesAndForcePushesTag(t *testing.T) {
+	repo := initRepo(t)
+	remote := t.TempDir()
+	run(t, remote, "git", "init", "--bare", "-q")
+	run(t, repo, "git", "remote", "add", "origin", remote)
+	run(t, repo, "git", "tag", "v1.0.0")
+	run(t, repo, "git", "push", "-q", "-u", "origin", "HEAD")
+	run(t, repo, "git", "push", "-q", "origin", "v1.0.0")
+	os.WriteFile(filepath.Join(repo, "a.txt"), []byte("b"), 0o644)
+	run(t, repo, "git", "add", "-A")
+	run(t, repo, "git", "commit", "-q", "-m", "second")
+	rc := &pipeline.Context{Project: config.Project{Path: repo, Forge: "github"}, Tag: "v1.0.0", Retag: true}
+	if err := pipeline.TagStep().Run(context.Background(), rc); err != nil {
+		t.Fatal(err)
+	}
+	head := strings.TrimSpace(gitOut(t, repo, "rev-parse", "HEAD"))
+	if got := strings.TrimSpace(gitOut(t, repo, "rev-parse", "v1.0.0^{commit}")); got != head {
+		t.Fatalf("local tag = %s, want %s", got, head)
+	}
+	if got := strings.TrimSpace(gitOut(t, remote, "rev-parse", "v1.0.0^{commit}")); got != head {
+		t.Fatalf("remote tag = %s, want %s", got, head)
+	}
+}
+
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
+}
