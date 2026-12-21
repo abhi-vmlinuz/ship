@@ -23,20 +23,38 @@ func Checks() []Check {
 	add := func(name, status, detail string) { checks = append(checks, Check{name, status, detail}) }
 
 	add("os", "ok", distroInfo())
-	for _, tool := range []struct {
-		name     string
-		required bool
-	}{{"git", true}, {"gh", true}, {"minisign", true}, {"go", false}, {"cargo", false}, {"rpmbuild", false}} {
-		if _, err := exec.LookPath(tool.name); err != nil {
-			if tool.required {
-				add(tool.name, "missing", "not on PATH")
-			} else {
-				add(tool.name, "warn", "not on PATH")
+
+	reg, _ := config.LoadRegistry()
+	requested := map[string]bool{}
+	for _, p := range reg {
+		if proj, err := config.LoadProject(p); err == nil {
+			for _, f := range proj.Package.EffectiveFormats() {
+				requested[f] = true
 			}
-		} else {
-			add(tool.name, "ok", "found")
 		}
 	}
+
+	// required is always a failure when missing; otherwise it is a warning,
+	// except for tools a registered project actually needs.
+	tool := func(name, detail string, required bool) {
+		if _, err := exec.LookPath(name); err != nil {
+			if required {
+				add(name, "missing", detail)
+			} else {
+				add(name, "warn", detail)
+			}
+			return
+		}
+		add(name, "ok", "found")
+	}
+	tool("git", "required", true)
+	tool("gh", "required", true)
+	tool("minisign", "required", true)
+	tool("go", "optional: Go adapter", false)
+	tool("cargo", "optional: Rust adapter", false)
+	tool("rpmbuild", "needed for the rpm format", requested["rpm"])
+	tool("dpkg-deb", "only to inspect deb packages; ship builds them itself", false)
+	tool("xbps-create", "only to inspect xbps packages; ship builds them itself", false)
 
 	g, err := config.LoadGlobal()
 	if err != nil {
@@ -55,7 +73,6 @@ func Checks() []Check {
 		add("gh auth", "ok", "authenticated")
 	}
 
-	reg, _ := config.LoadRegistry()
 	for _, p := range reg {
 		if _, err := os.Stat(filepath.Join(p, ".git")); err != nil {
 			add(p, "missing", "not a git repo")

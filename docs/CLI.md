@@ -185,8 +185,11 @@ ship log -n 3 --json
 ship doctor [--json]
 ```
 
-Checks toolchains (`git`, `gh`, `minisign`, `go`, `cargo`), the signing key,
-forge authentication, and every registered project. Exits `1` when something
+Prints the OS first, then checks toolchains (`git`, `gh`, `minisign` required;
+`go`, `cargo`, `rpmbuild`, `dpkg-deb`, `xbps-create` reported as warnings
+unless a registered project needs them - a project requesting the rpm format
+makes a missing `rpmbuild` a failure), the signing key, forge
+authentication, and every registered project. Exits `1` when something
 required is missing.
 
 ```sh
