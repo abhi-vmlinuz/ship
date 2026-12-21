@@ -191,7 +191,7 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 						return
 					}
 				}
-				events <- StatusMsg{Text: "settings saved"}
+				events <- StatusMsg{Text: "settings saved", Refresh: true}
 			}(e)
 		case OpenHistory:
 			go func() {

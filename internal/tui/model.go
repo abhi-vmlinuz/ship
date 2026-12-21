@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
 	"github.com/abhi-vmlinuz/ship/internal/history"
@@ -715,6 +717,7 @@ type Form struct {
 	Selected    int
 	Editing     bool
 	FileBrowser *FileBrowser
+	Picker      *Picker
 }
 
 func newReleaseForm(row ProjectRow) *Form {
@@ -733,8 +736,8 @@ func newReleaseForm(row ProjectRow) *Form {
 			{Key: "tag", Label: "Tag (empty = from bump)", Kind: "text"},
 			{Key: "pre", Label: "Prerelease id (empty = config)", Kind: "text", Value: pre},
 			{Key: "stable", Label: "Stable (ignore prerelease)", Kind: "toggle"},
-			{Key: "targets", Label: "Targets", Kind: "readonly", Value: strings.Join(row.Targets, ",")},
-			{Key: "formats", Label: "Formats", Kind: "readonly", Value: strings.Join(row.Formats, ",")},
+			{Key: "targets", Label: "Targets", Kind: "multiselect", Value: strings.Join(row.Targets, ",")},
+			{Key: "formats", Label: "Formats", Kind: "multiselect", Value: strings.Join(row.Formats, ",")},
 			{Key: "asset", Label: "Asset mode", Kind: "readonly", Value: asset},
 			{Key: "draft", Label: "Draft", Kind: "toggle"},
 			{Key: "retag", Label: "Retag existing tag", Kind: "toggle"},
@@ -893,6 +896,14 @@ var knownPackageFormats = []struct {
 	{"xbps", "Void Linux package"},
 }
 
+var knownTargets = []struct {
+	value string
+	hint  string
+}{
+	{"linux/amd64", "x86_64 Linux"},
+	{"linux/arm64", "ARM64 Linux (Rust: cross linker)"},
+}
+
 var knownLicenses = []struct {
 	value string
 	hint  string
@@ -911,6 +922,10 @@ var knownLicenses = []struct {
 }
 
 func newFormatsPicker(current []string) *Picker {
+	return buildFormatsPicker("package.formats", "SELECT PACKAGE FORMATS", current)
+}
+
+func buildFormatsPicker(fieldKey, title string, current []string) *Picker {
 	set := map[string]bool{}
 	if len(current) == 0 {
 		set["tar.gz"] = true
@@ -934,8 +949,52 @@ func newFormatsPicker(current []string) *Picker {
 		})
 	}
 	return &Picker{
-		FieldKey: "package.formats",
-		Title:    "SELECT PACKAGE FORMATS",
+		FieldKey: fieldKey,
+		Title:    title,
+		Multi:    true,
+		Options:  opts,
+	}
+}
+
+func newReleaseFormatsPicker(current []string) *Picker {
+	return buildFormatsPicker("formats", "SELECT PACKAGE FORMATS", current)
+}
+
+func newTargetsPicker(current []string) *Picker {
+	return buildTargetsPicker("targets", "SELECT BUILD TARGETS", current)
+}
+
+func buildTargetsPicker(fieldKey, title string, current []string) *Picker {
+	set := map[string]bool{}
+	for _, t := range current {
+		if t = strings.TrimSpace(t); t != "" {
+			set[t] = true
+		}
+	}
+	opts := make([]PickerOption, 0, len(knownTargets)+len(set))
+	seen := map[string]bool{}
+	for _, kt := range knownTargets {
+		seen[kt.value] = true
+		opts = append(opts, PickerOption{
+			Value:    kt.value,
+			Hint:     kt.hint,
+			Selected: len(set) == 0 || set[kt.value],
+		})
+	}
+	// Preserve project targets the built-in list does not know about.
+	var extra []string
+	for t := range set {
+		if !seen[t] {
+			extra = append(extra, t)
+		}
+	}
+	sort.Strings(extra)
+	for _, t := range extra {
+		opts = append(opts, PickerOption{Value: t, Hint: "project target", Selected: true})
+	}
+	return &Picker{
+		FieldKey: fieldKey,
+		Title:    title,
 		Multi:    true,
 		Options:  opts,
 	}
@@ -1013,7 +1072,7 @@ func (s *Settings) CategoryFields() []Field {
 func (s *Settings) rebuild() {
 	s.Fields = []Field{
 		// General
-		{Key: "global.targets", Category: "General", Label: "Default Build Targets", Desc: "Comma-separated OS/arch matrix when a project has no override", Kind: "text", Value: strings.Join(s.Global.Build.Targets, ",")},
+		{Key: "global.targets", Category: "General", Label: "Default Build Targets", Desc: "OS/arch matrix when a project has no override", Kind: "multiselect", Value: strings.Join(s.Global.Build.Targets, ",")},
 		{Key: "global.concurrency", Category: "General", Label: "Build Concurrency", Desc: "Maximum number of parallel builds during a release", Kind: "text", Value: fmt.Sprint(s.Global.Build.Concurrency)},
 		// Signing
 		{Key: "global.sign.key", Category: "Signing", Label: "Minisign Private Key", Desc: "Path to the secret key used to sign checksums.txt", Kind: "text", Value: s.Global.Sign.Key},
@@ -1026,7 +1085,7 @@ func (s *Settings) rebuild() {
 			Field{Key: "project.asset", Category: "Project", Label: "Asset Packaging Mode", Desc: "bundle all binaries in one archive, per-bin archives, or flat raw binaries named <artifact>-<os>-<arch>", Kind: "choice", Value: p.Build.Asset, Options: []string{"", "bundle", "per-bin", "flat"}},
 			Field{Key: "project.prerelease", Category: "Project", Label: "Prerelease Channel", Desc: "Prerelease identifier (e.g. beta) applied to releases and marked prerelease on the forge; use --stable to graduate", Kind: "text", Value: p.Prerelease},
 			Field{Key: "project.components", Category: "Project", Label: "Workspace Components", Desc: "Detected build units in [[components]] (edit ship.toml directly)", Kind: "readonly", Value: componentsLabel(p.Components)},
-			Field{Key: "project.targets", Category: "Project", Label: "Project Targets", Desc: "Override global OS/arch build matrix for this repo", Kind: "text", Value: strings.Join(p.Build.Targets, ",")},
+			Field{Key: "project.targets", Category: "Project", Label: "Project Targets", Desc: "Override global OS/arch build matrix for this repo", Kind: "multiselect", Value: strings.Join(p.Build.Targets, ",")},
 			Field{Key: "project.bins", Category: "Project", Label: "Binary Entries", Desc: "Comma-separated bin=pkg pairs to compile", Kind: "text", Value: strings.Join(p.Build.Bins, ",")},
 			Field{Key: "project.command", Category: "Project", Label: "Custom Build Command", Desc: "Overrides adapter with a custom shell command (generic mode)", Kind: "text", Value: p.Build.Command},
 			Field{Key: "project.payload", Category: "Project", Label: "Extra Payload Files", Desc: "Additional files or directories included in release archives", Kind: "text", Value: strings.Join(p.Payload.Files, ",")},
@@ -1081,11 +1140,39 @@ func splitList(v string) []string {
 	return out
 }
 
+func isTargetField(key string) bool {
+	return key == "targets" || strings.HasSuffix(key, ".targets")
+}
+
+func normalizeTargets(v string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, part := range splitList(v) {
+		tg, err := adapter.ParseTarget(part)
+		if err != nil {
+			return nil, err
+		}
+		if seen[tg.String()] {
+			continue
+		}
+		seen[tg.String()] = true
+		out = append(out, tg.String())
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("select at least one target")
+	}
+	return out, nil
+}
+
 // Apply writes a committed field value into the underlying config.
 func (s *Settings) Apply(f Field) error {
 	switch f.Key {
 	case "global.targets":
-		s.Global.Build.Targets = splitList(f.Value)
+		targets, err := normalizeTargets(f.Value)
+		if err != nil {
+			return err
+		}
+		s.Global.Build.Targets = targets
 	case "global.concurrency":
 		var n int
 		if _, err := fmt.Sscanf(f.Value, "%d", &n); err != nil || n < 1 {
@@ -1103,7 +1190,11 @@ func (s *Settings) Apply(f Field) error {
 	case "project.prerelease":
 		s.Project.Prerelease = strings.TrimSpace(f.Value)
 	case "project.targets":
-		s.Project.Build.Targets = splitList(f.Value)
+		targets, err := normalizeTargets(f.Value)
+		if err != nil {
+			return err
+		}
+		s.Project.Build.Targets = targets
 	case "project.bins":
 		s.Project.Build.Bins = splitList(f.Value)
 	case "project.command":
@@ -1566,6 +1657,51 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 		}
 		return m, nil
 	}
+	if f.Picker != nil {
+		pk := f.Picker
+		switch {
+		case k.Type == KeyEsc:
+			f.Picker = nil
+			m.Status = "selection cancelled"
+		case k.Type == KeyDown || (k.Type == KeyRune && k.Rune == 'j'):
+			if pk.Cursor < len(pk.Options)-1 {
+				pk.Cursor++
+			}
+		case k.Type == KeyUp || (k.Type == KeyRune && k.Rune == 'k'):
+			if pk.Cursor > 0 {
+				pk.Cursor--
+			}
+		case k.Type == KeyRune && k.Rune == ' ':
+			if pk.Multi {
+				opt := &pk.Options[pk.Cursor]
+				if opt.Locked {
+					m.Status = opt.Value + " is required for the updater contract"
+				} else {
+					opt.Selected = !opt.Selected
+				}
+			}
+		case k.Type == KeyEnter:
+			var chosen []string
+			for _, opt := range pk.Options {
+				if opt.Selected {
+					chosen = append(chosen, opt.Value)
+				}
+			}
+			if isTargetField(pk.FieldKey) && len(chosen) == 0 {
+				m.Status = "select at least one target"
+				return m, nil
+			}
+			for i := range f.Fields {
+				if f.Fields[i].Key == pk.FieldKey {
+					f.Fields[i].Value = strings.Join(chosen, ",")
+					break
+				}
+			}
+			f.Picker = nil
+			m.Status = "selected " + pk.FieldKey + ": " + strings.Join(chosen, ",")
+		}
+		return m, nil
+	}
 	if f.Editing {
 		switch {
 		case k.Type == KeyEsc:
@@ -1719,6 +1855,13 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 			if k.Type == KeyEnter {
 				f.Editing = true
 			}
+		case "multiselect":
+			switch fl.Key {
+			case "targets":
+				f.Picker = newTargetsPicker(splitList(fl.Value))
+			case "formats":
+				f.Picker = newReleaseFormatsPicker(splitList(fl.Value))
+			}
 		case "readonly":
 			m.Status = fl.Label + " is configured in Preferences (press Esc, then s)"
 		case "file":
@@ -1771,16 +1914,18 @@ func (m Model) updateSettings(k KeyMsg) (Model, []Effect) {
 				}
 			}
 		case k.Type == KeyEnter:
-			var val string
-			if pk.Multi {
-				var chosen []string
-				for _, opt := range pk.Options {
-					if opt.Selected {
-						chosen = append(chosen, opt.Value)
-					}
+			var chosen []string
+			for _, opt := range pk.Options {
+				if opt.Selected {
+					chosen = append(chosen, opt.Value)
 				}
-				val = strings.Join(chosen, ",")
-			} else {
+			}
+			if isTargetField(pk.FieldKey) && len(chosen) == 0 {
+				m.Status = "select at least one target"
+				return m, nil
+			}
+			val := strings.Join(chosen, ",")
+			if !pk.Multi {
 				val = pk.Options[pk.Cursor].Value
 			}
 			if err := s.Apply(Field{Key: pk.FieldKey, Value: val}); err != nil {
@@ -1914,8 +2059,15 @@ func (m Model) updateSettings(k KeyMsg) (Model, []Effect) {
 			s.Editing = true
 			s.EditBuf = fl.Value
 		case "multiselect":
-			if fl.Key == "package.formats" && s.Project != nil {
-				s.Picker = newFormatsPicker(s.Project.Package.EffectiveFormats())
+			switch fl.Key {
+			case "package.formats":
+				if s.Project != nil {
+					s.Picker = newFormatsPicker(s.Project.Package.EffectiveFormats())
+				}
+			case "global.targets":
+				s.Picker = buildTargetsPicker("global.targets", "SELECT DEFAULT BUILD TARGETS", splitList(fl.Value))
+			case "project.targets":
+				s.Picker = buildTargetsPicker("project.targets", "SELECT PROJECT BUILD TARGETS", splitList(fl.Value))
 			}
 		case "select":
 			if fl.Key == "package.license" && s.Project != nil {

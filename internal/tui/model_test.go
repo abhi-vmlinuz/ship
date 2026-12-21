@@ -419,3 +419,99 @@ func TestNotesMsg(t *testing.T) {
 		t.Fatalf("notes = %+v", m.Run.Notes)
 	}
 }
+
+func TestReleaseFormTargetsAndFormatsPickers(t *testing.T) {
+	m := withProjects("x")
+	m.Projects[0].Targets = []string{"linux/amd64", "linux/arm64"}
+	m.Projects[0].Formats = []string{"tar.gz"}
+	m, _ = m.Update(key('r'))
+	idx := fieldIndex(t, m.Form, "targets")
+	for i := 0; i < idx; i++ {
+		m, _ = m.Update(key('j'))
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Form.Picker == nil || m.Form.Picker.FieldKey != "targets" {
+		t.Fatalf("targets picker = %+v", m.Form.Picker)
+	}
+	// Move to linux/arm64 and deselect it, leaving linux/amd64.
+	m, _ = m.Update(key('j'))
+	m, _ = m.Update(key(' '))
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Form.Picker != nil {
+		t.Fatal("picker should close after apply")
+	}
+	if got := m.Form.Fields[idx].Value; got != "linux/amd64" {
+		t.Fatalf("targets = %q", got)
+	}
+
+	fidx := fieldIndex(t, m.Form, "formats")
+	m.Form.Selected = fidx
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Form.Picker == nil || m.Form.Picker.FieldKey != "formats" {
+		t.Fatalf("formats picker = %+v", m.Form.Picker)
+	}
+	// Add deb beside the locked tar.gz.
+	m, _ = m.Update(key('j'))
+	m, _ = m.Update(key(' '))
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	spec := m.Form.Spec()
+	if spec.Targets != "linux/amd64" || spec.Formats != "tar.gz,deb" {
+		t.Fatalf("spec = %+v", spec)
+	}
+}
+
+func TestSettingsTargetsPickersAndValidation(t *testing.T) {
+	g := config.DefaultGlobal()
+	p := &config.Project{Name: "rxlsx-viewer", Build: config.ProjectBuild{
+		Adapter: "rust", Targets: []string{"linux/amd64", "linux/arm64"},
+	}}
+	m := sized(New(), 120, 36)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(g, p, "/p/rxlsx-viewer")
+	m.Settings.Category = 2 // Project
+	m.Settings.FocusRight = true
+	m.Settings.Selected = 4 // Project Targets
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Settings.Picker == nil || m.Settings.Picker.FieldKey != "project.targets" {
+		t.Fatalf("project targets picker = %+v", m.Settings.Picker)
+	}
+	m, _ = m.Update(key('j'))
+	m, _ = m.Update(key(' '))
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if got := strings.Join(m.Settings.Project.Build.Targets, ","); got != "linux/amd64" {
+		t.Fatalf("project targets = %q", got)
+	}
+	if !m.Settings.Dirty {
+		t.Fatal("expected dirty settings after target edit")
+	}
+
+	// Global targets use the same dropdown and validate values.
+	if err := m.Settings.Apply(Field{Key: "global.targets", Value: "linux/arm64"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(m.Settings.Global.Build.Targets, ","); got != "linux/arm64" {
+		t.Fatalf("global targets = %q", got)
+	}
+	if err := m.Settings.Apply(Field{Key: "project.targets", Value: ""}); err == nil {
+		t.Fatal("empty targets should be rejected")
+	}
+	if err := m.Settings.Apply(Field{Key: "project.targets", Value: "linux"}); err == nil {
+		t.Fatal("malformed target should be rejected")
+	}
+}
+
+func TestSettingsGlobalTargetsDropdown(t *testing.T) {
+	m := sized(New(), 120, 36)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), nil, "")
+	m.Settings.FocusRight = true
+	m.Settings.Selected = 0 // Default Build Targets
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Settings.Picker == nil || m.Settings.Picker.FieldKey != "global.targets" {
+		t.Fatalf("global targets picker = %+v", m.Settings.Picker)
+	}
+	out := plain(m.View())
+	if !strings.Contains(out, "SELECT DEFAULT BUILD TARGETS") {
+		t.Fatalf("missing targets picker:\n%s", out)
+	}
+}

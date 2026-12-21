@@ -67,8 +67,13 @@ pipeline steps, build target matrix, context info, artifacts, live logs and a
 release notes preview - seeded from the newest journal when idle and updated
 live while a release runs. `x` aborts a running job. The release form covers
 every `ship release` flag (bump, tag, prerelease/stable, targets, asset mode,
-draft, retag, dry-run, resume, publish-only, no-commit, notes file). Settings
-edits the global config and the selected project's
+draft, retag, dry-run, resume, publish-only, no-commit, notes file). Targets
+and package formats are multi-select pickers in the release form; the chosen
+values are passed as `--targets` and `--formats` without editing `ship.toml`.
+After a release, targets that produced no journal asset are shown as skipped
+instead of queued. Settings uses target and format pickers for global defaults
+and project overrides, then reloads the dashboard on save. Settings edits the
+global config and the selected project's
 `ship.toml` in place (`w` writes them back). Doctor reuses `internal/doctor`,
 the same checks as `ship doctor`. Version editing reuses the version package.
 

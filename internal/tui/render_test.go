@@ -442,3 +442,17 @@ func TestSettingsPrereleaseAndFlatAsset(t *testing.T) {
 		t.Fatalf("settings fields missing flat/prerelease: %+v", s.Fields)
 	}
 }
+
+func TestReleaseFormShowsTargetPicker(t *testing.T) {
+	m := sized(withProjects("rxlsx-viewer"), 100, 30)
+	m, _ = m.Update(key('r'))
+	idx := fieldIndex(t, m.Form, "targets")
+	m.Form.Selected = idx
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	out := plain(m.View())
+	for _, want := range []string{"SELECT BUILD TARGETS", "linux/amd64", "linux/arm64", "[x]"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
