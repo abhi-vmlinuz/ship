@@ -49,7 +49,14 @@ install -m 0755 %s %%{buildroot}/usr/bin/%s
 	if err := os.WriteFile(specPath, []byte(spec), 0o644); err != nil {
 		return "", err
 	}
-	cmd := exec.Command("rpmbuild", "-bb", "--target", arch, "--define", "_topdir "+top, specPath)
+	// The binary is shipped as built: skip rpm's post-install brp scripts
+	// (strip, debuginfo), which on Void point at xbps-src wrapper paths that
+	// only exist inside an xbps-src build and fail otherwise.
+	cmd := exec.Command("rpmbuild", "-bb", "--target", arch,
+		"--define", "_topdir "+top,
+		"--define", "__os_install_post %{nil}",
+		"--define", "debug_package %{nil}",
+		specPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("rpmbuild: %v: %s", err, out)
 	}

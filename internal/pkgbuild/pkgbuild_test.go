@@ -205,3 +205,28 @@ func TestRpmValidatedByRpm(t *testing.T) {
 		}
 	}
 }
+
+func TestRpmBuildRealELF(t *testing.T) {
+	if _, err := exec.LookPath("rpmbuild"); err != nil {
+		t.Skip("rpmbuild not installed")
+	}
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go not installed")
+	}
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "demo")
+	cmd := exec.Command(goBin, "build", "-o", bin, "main.go")
+	cmd.Dir = src
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v: %s", err, out)
+	}
+	in := testInput(t)
+	in.BinaryPath = bin
+	if _, err := Build("rpm", in); err != nil {
+		t.Fatal(err)
+	}
+}
