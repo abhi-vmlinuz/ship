@@ -315,6 +315,9 @@ ship init --formats deb,rpm
 ship tui
 ```
 
+Running `ship` with no command opens the TUI as well. If stdin is not a
+terminal it prints a hint and exits with status 1.
+
 Interactive dashboard: every registered project, a detail pane, a live log,
 and every CLI operation without retyping flags. Jobs run in the background and
 the dashboard refreshes every few seconds.
