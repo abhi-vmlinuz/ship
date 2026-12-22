@@ -2,7 +2,7 @@
 
 complete -c ship -f
 
-set -l ship_commands add scan ls status doctor version release attach verify log init completion help
+set -l ship_commands add scan ls status doctor version release attach verify update log init completion help
 complete -c ship -n "not __fish_seen_subcommand_from $ship_commands" -a "$ship_commands"
 
 function __ship_projects
@@ -46,6 +46,12 @@ complete -c ship -n "__fish_seen_subcommand_from attach" -l dry-run -d "Print wh
 complete -c ship -n "__fish_seen_subcommand_from attach" -l yes -d "No prompts"
 
 complete -c ship -n "__fish_seen_subcommand_from verify" -l tag -d "Tag to verify" -x -a "(git tag --list 2>/dev/null)"
+
+complete -c ship -n "__fish_seen_subcommand_from update" -l check -d "Check only"
+complete -c ship -n "__fish_seen_subcommand_from update" -l yes -d "No prompts"
+complete -c ship -n "__fish_seen_subcommand_from update" -l channel -d "Release channel" -x -a "stable beta"
+complete -c ship -n "__fish_seen_subcommand_from update" -l rollback -d "Restore previous binary"
+complete -c ship -n "__fish_seen_subcommand_from update" -l json -d "JSON output"
 
 complete -c ship -n "__fish_seen_subcommand_from log" -s n -d "Number of entries" -x
 complete -c ship -n "__fish_seen_subcommand_from log" -l json -d "JSON output"

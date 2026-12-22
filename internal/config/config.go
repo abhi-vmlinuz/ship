@@ -19,15 +19,25 @@ type SignConfig struct {
 	PublicKey string `toml:"public_key"`
 }
 
+// UpdateConfig holds user preferences for checking ship's own releases.
+// Signature verification and install-time invariants are not configurable.
+type UpdateConfig struct {
+	AutoCheck     bool   `toml:"auto_check"`
+	CheckInterval string `toml:"check_interval"`
+	Channel       string `toml:"channel"`
+}
+
 type Global struct {
-	Build BuildConfig `toml:"build"`
-	Sign  SignConfig  `toml:"sign"`
+	Build  BuildConfig  `toml:"build"`
+	Sign   SignConfig   `toml:"sign"`
+	Update UpdateConfig `toml:"update"`
 }
 
 // DefaultGlobal is what LoadGlobal returns when no config file exists.
 func DefaultGlobal() Global {
 	return Global{
-		Build: BuildConfig{Concurrency: 4, Targets: []string{"linux/amd64", "linux/arm64"}},
+		Build:  BuildConfig{Concurrency: 4, Targets: []string{"linux/amd64", "linux/arm64"}},
+		Update: UpdateConfig{CheckInterval: "daily", Channel: "stable"},
 	}
 }
 

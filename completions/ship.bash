@@ -19,6 +19,8 @@ _ship_completions() {
             COMPREPLY=( $(compgen -W "github" -- "$cur") ); return 0 ;;
         --formats)
             COMPREPLY=( $(compgen -W "deb rpm xbps" -- "$cur") ); return 0 ;;
+        --channel)
+            COMPREPLY=( $(compgen -W "stable beta" -- "$cur") ); return 0 ;;
         --tag)
             if [ "$cmd" = verify ] || [ "$cmd" = attach ]; then
                 COMPREPLY=( $(compgen -W "$(git tag --list 2>/dev/null)" -- "$cur") )
@@ -36,6 +38,7 @@ _ship_completions() {
             release) opts="--bump --tag --targets --draft --dry-run --yes --notes-file --resume --publish-only --no-commit" ;;
             attach)  opts="--tag --formats --dry-run --yes" ;;
             verify)  opts="--tag" ;;
+            update)  opts="--check --yes --channel --rollback --json" ;;
             log)     opts="-n --json" ;;
             init)    opts="--lang" ;;
             *)       opts="" ;;
@@ -45,7 +48,7 @@ _ship_completions() {
     fi
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "add scan ls status doctor version release attach verify log init completion help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "add scan ls status doctor version release attach verify update log init completion help" -- "$cur") )
         return 0
     fi
 

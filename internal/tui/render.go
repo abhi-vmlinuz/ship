@@ -337,6 +337,9 @@ func (m Model) dashboardHeader(w int) []string {
 	if m.Run != nil && !m.Run.Started.IsZero() {
 		parts = append(parts, "Time: "+m.paint(styleWhite, fmtDuration(m.Run.Elapsed(time.Now()))))
 	}
+	if m.UpdateInfo.Available {
+		parts = append(parts, "Update: "+m.paint(styleYellow, m.UpdateInfo.Latest+" available"))
+	}
 
 	line := " " + strings.Join(parts, sep)
 	return m.roundBox("", []string{line}, w, 3, styleBorder, styleTitle, false)
@@ -1391,6 +1394,8 @@ func settingsCategorySubtitle(name string) string {
 	switch name {
 	case "General":
 		return "Default build matrix and concurrency settings for all projects"
+	case "Update":
+		return "Update checks and channel for ship itself; installs always stay explicit"
 	case "Signing":
 		return "Minisign secret and public keys used for artifact verification"
 	case "Project":

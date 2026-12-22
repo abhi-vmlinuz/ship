@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	upd "github.com/abhi-vmlinuz/ship/internal/update"
 )
 
 var ansiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]")
@@ -137,7 +138,7 @@ func TestSettingsTwoPaneLayout(t *testing.T) {
 			t.Fatalf("settings body line width %d != 120: %q", got, l)
 		}
 	}
-	for _, want := range []string{"PREFERENCES", "General", "Signing", "Project", "Packaging", "Projects", "Release", "Doctor", "Shortcuts", "Default Build Targets", "Build Concurrency"} {
+	for _, want := range []string{"PREFERENCES", "General", "Update", "Signing", "Project", "Packaging", "Projects", "Release", "Doctor", "Shortcuts", "Default Build Targets", "Build Concurrency"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
@@ -163,7 +164,7 @@ func TestFormatsDropdownAndLicensePicker(t *testing.T) {
 	m.Screen = ScreenSettings
 	m.Settings = NewSettings(config.DefaultGlobal(), &config.Project{Name: "ship"}, "/p/ship")
 	m.Settings.DetectedLicense = "MIT"
-	m.Settings.Category = 3 // Packaging
+	m.Settings.Category = 4 // Packaging
 	m.Settings.FocusRight = true
 	m.Settings.Selected = 0 // Package Formats
 	m.Settings.rebuild()
@@ -440,6 +441,21 @@ func TestSettingsPrereleaseAndFlatAsset(t *testing.T) {
 	}
 	if !asset || !pre {
 		t.Fatalf("settings fields missing flat/prerelease: %+v", s.Fields)
+	}
+}
+
+func TestSettingsUpdateCategory(t *testing.T) {
+	m := sized(New(), 120, 36)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), nil, "")
+	m.Settings.Category = 1 // Update
+	m.Settings.UpdateInfo = upd.CheckResult{CheckedAt: "2026-12-21T12:00:00Z", Current: "0.1.3", Latest: "v0.1.4", Channel: "stable", Available: true}
+	m.Settings.rebuild()
+	out := plain(m.View())
+	for _, want := range []string{"UPDATE", "Automatic Update Checks", "Check Interval", "Update Channel", "Check for Updates Now", "Update Status", "update available"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
 	}
 }
 

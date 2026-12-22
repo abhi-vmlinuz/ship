@@ -6,6 +6,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
+	upd "github.com/abhi-vmlinuz/ship/internal/update"
 )
 
 func key(r rune) KeyMsg { return KeyMsg{Type: KeyRune, Rune: r} }
@@ -420,6 +421,45 @@ func TestNotesMsg(t *testing.T) {
 	}
 }
 
+func TestSettingsUpdatePreferences(t *testing.T) {
+	m := sized(New(), 120, 36)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), nil, "")
+	m.Settings.Category = 1 // Update
+	m.Settings.FocusRight = true
+	m.Settings.Selected = 0 // Automatic Update Checks
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if !m.Settings.Global.Update.AutoCheck {
+		t.Fatal("auto check toggle did not turn on")
+	}
+	m.Settings.Selected = 1 // Check Interval
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if got := m.Settings.Global.Update.CheckInterval; got != "weekly" {
+		t.Fatalf("interval = %q, want weekly after cycling hourly->daily->weekly", got)
+	}
+	m.Settings.Selected = 2 // Channel
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if got := m.Settings.Global.Update.Channel; got != "beta" {
+		t.Fatalf("channel = %q", got)
+	}
+	m.Settings.Selected = 3 // Check Now action
+	_, effects := m.Update(KeyMsg{Type: KeyEnter})
+	if len(effects) != 1 {
+		t.Fatalf("effects = %+v", effects)
+	}
+	if _, ok := effects[0].(CheckUpdate); !ok {
+		t.Fatalf("effect = %T", effects[0])
+	}
+
+	m, _ = m.Update(UpdateCheckMsg{Result: upd.CheckResult{CheckedAt: "2026-12-21T12:00:00Z", Current: "0.1.3", Latest: "v0.1.4", Available: true}})
+	if !strings.Contains(m.Settings.UpdateInfo.Latest, "0.1.4") {
+		t.Fatalf("settings status not refreshed: %+v", m.Settings.UpdateInfo)
+	}
+	if !strings.Contains(m.Status, "update available") {
+		t.Fatalf("status = %q", m.Status)
+	}
+}
+
 func TestReleaseFormTargetsAndFormatsPickers(t *testing.T) {
 	m := withProjects("x")
 	m.Projects[0].Targets = []string{"linux/amd64", "linux/arm64"}
@@ -468,7 +508,7 @@ func TestSettingsTargetsPickersAndValidation(t *testing.T) {
 	m := sized(New(), 120, 36)
 	m.Screen = ScreenSettings
 	m.Settings = NewSettings(g, p, "/p/rxlsx-viewer")
-	m.Settings.Category = 2 // Project
+	m.Settings.Category = 3 // Project
 	m.Settings.FocusRight = true
 	m.Settings.Selected = 4 // Project Targets
 	m, _ = m.Update(KeyMsg{Type: KeyEnter})

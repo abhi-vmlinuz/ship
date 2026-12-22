@@ -47,6 +47,13 @@ checksums.txt over every asset, and upload what changed.
 .B verify [project] [--tag TAG]
 Download a published release and verify its minisign signature and checksums.
 .TP
+.B update [--check] [--yes] [--channel stable|beta] [--rollback] [--json]
+Check for a newer ship release, or install it after verifying its signature
+and checksums. Flags: \fB\-\-check\fR, \fB\-\-yes\fR, \fB\-\-channel\fR
+stable|beta, \fB\-\-rollback\fR, \fB\-\-json\fR. Package-managed installations are upgraded through their package
+manager instead. Automatic checks are opt-in in the TUI settings and never
+install anything.
+.TP
 .B log [-n N] [--json]
 Recent releases from the local history.
 .TP
@@ -78,7 +85,8 @@ Print usage.
 .SH FILES
 .TP
 .I ~/.config/ship/config.toml
-Global configuration: signing key, public key, default targets, concurrency.
+Global configuration: signing key, public key, default targets, concurrency,
+and update preferences (automatic checks, interval, channel).
 .TP
 .I ~/.config/ship/projects.toml
 Registry of managed repositories.

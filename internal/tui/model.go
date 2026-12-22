@@ -13,6 +13,7 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
 	"github.com/abhi-vmlinuz/ship/internal/history"
 	"github.com/abhi-vmlinuz/ship/internal/release"
+	upd "github.com/abhi-vmlinuz/ship/internal/update"
 )
 
 type Screen int
@@ -85,7 +86,14 @@ type SettingsMsg struct {
 	Project         *config.Project
 	Path            string
 	DetectedLicense string
+	UpdateInfo      upd.CheckResult
 	Err             error
+}
+
+// UpdateCheckMsg delivers the result of a manual or automatic update check.
+type UpdateCheckMsg struct {
+	Result upd.CheckResult
+	Err    error
 }
 
 // StatusMsg surfaces the result of an async CLI operation (save, add, scan, init).
@@ -140,6 +148,9 @@ type Refresh struct{}
 
 // RefreshDoctor re-runs the environment checks.
 type RefreshDoctor struct{}
+
+// CheckUpdate looks up the newest release for the configured channel.
+type CheckUpdate struct{}
 
 // OpenSettings loads configuration for the settings screen.
 type OpenSettings struct {
@@ -859,6 +870,7 @@ func (f *Form) Spec() JobSpec {
 
 var settingsCategories = []string{
 	"General",
+	"Update",
 	"Signing",
 	"Project",
 	"Packaging",
@@ -1040,6 +1052,7 @@ type Settings struct {
 	Global          config.Global
 	Project         *config.Project
 	Path            string
+	UpdateInfo      upd.CheckResult
 	Fields          []Field
 }
 
@@ -1074,6 +1087,12 @@ func (s *Settings) rebuild() {
 		// General
 		{Key: "global.targets", Category: "General", Label: "Default Build Targets", Desc: "OS/arch matrix when a project has no override", Kind: "multiselect", Value: strings.Join(s.Global.Build.Targets, ",")},
 		{Key: "global.concurrency", Category: "General", Label: "Build Concurrency", Desc: "Maximum number of parallel builds during a release", Kind: "text", Value: fmt.Sprint(s.Global.Build.Concurrency)},
+		// Update (self-update preferences; signature checks are not configurable)
+		{Key: "global.update.auto_check", Category: "Update", Label: "Automatic Update Checks", Desc: "Check for newer ship releases in the background; never installs automatically", Kind: "toggle", Bool: s.Global.Update.AutoCheck},
+		{Key: "global.update.check_interval", Category: "Update", Label: "Check Interval", Desc: "How often the automatic check may query the release feed", Kind: "choice", Value: s.Global.Update.CheckInterval, Options: []string{"hourly", "daily", "weekly"}},
+		{Key: "global.update.channel", Category: "Update", Label: "Update Channel", Desc: "stable follows final tags; beta also offers prereleases", Kind: "choice", Value: s.Global.Update.Channel, Options: []string{"stable", "beta"}},
+		{Key: "op.update_check", Category: "Update", Label: "Check for Updates Now", Desc: "Query the release feed and refresh the cached status", Kind: "action", Value: "Check"},
+		{Key: "update.status", Category: "Update", Label: "Update Status", Desc: "Cached result of the last check (never installed automatically)", Kind: "readonly", Value: upd.Summary(s.UpdateInfo)},
 		// Signing
 		{Key: "global.sign.key", Category: "Signing", Label: "Minisign Private Key", Desc: "Path to the secret key used to sign checksums.txt", Kind: "text", Value: s.Global.Sign.Key},
 		{Key: "global.sign.public_key", Category: "Signing", Label: "Minisign Public Key", Desc: "Public key string embedded in verification checks", Kind: "text", Value: s.Global.Sign.PublicKey},
@@ -1183,6 +1202,20 @@ func (s *Settings) Apply(f Field) error {
 		s.Global.Sign.Key = f.Value
 	case "global.sign.public_key":
 		s.Global.Sign.PublicKey = f.Value
+	case "global.update.auto_check":
+		s.Global.Update.AutoCheck = f.Bool
+	case "global.update.check_interval":
+		iv, err := upd.NormalizeInterval(f.Value)
+		if err != nil {
+			return err
+		}
+		s.Global.Update.CheckInterval = iv
+	case "global.update.channel":
+		ch, err := upd.NormalizeChannel(f.Value)
+		if err != nil {
+			return err
+		}
+		s.Global.Update.Channel = ch
 	case "project.adapter":
 		s.Project.Build.Adapter = f.Value
 	case "project.asset":
@@ -1258,6 +1291,7 @@ type Model struct {
 	ThemeIdx     int
 	ThemePrev    int
 	AnimFrame    int
+	UpdateInfo   upd.CheckResult
 	Quit         bool
 }
 
@@ -1361,6 +1395,26 @@ func (m Model) Update(msg Msg) (Model, []Effect) {
 	case DoctorMsg:
 		m.Doctor = msg.Checks
 		return m, nil
+	case UpdateCheckMsg:
+		res := msg.Result
+		if msg.Err != nil && res.Error == "" {
+			res.Error = msg.Err.Error()
+		}
+		if msg.Err != nil && res.CheckedAt == "" {
+			res.CheckedAt = time.Now().UTC().Format(time.RFC3339)
+		}
+		m.UpdateInfo = res
+		if m.Settings != nil {
+			m.Settings.UpdateInfo = res
+			m.Settings.rebuild()
+		}
+		m.Status = upd.Summary(res)
+		if msg.Err != nil {
+			m.appendLog("update check failed: " + msg.Err.Error())
+		} else {
+			m.appendLog(m.Status)
+		}
+		return m, nil
 	case SettingsMsg:
 		if msg.Err != nil {
 			m.Status = msg.Err.Error()
@@ -1368,6 +1422,7 @@ func (m Model) Update(msg Msg) (Model, []Effect) {
 		}
 		m.Settings = NewSettings(msg.Global, msg.Project, msg.Path)
 		m.Settings.DetectedLicense = msg.DetectedLicense
+		m.Settings.UpdateInfo = msg.UpdateInfo
 		m.Settings.rebuild()
 		m.Screen = ScreenSettings
 		return m, nil
@@ -2140,6 +2195,9 @@ func (m Model) runSettingsAction(key string) (Model, []Effect) {
 	case "op.refresh":
 		m.Status = "refreshing fleet..."
 		return m, []Effect{Refresh{}}
+	case "op.update_check":
+		m.Status = "checking for ship updates..."
+		return m, []Effect{CheckUpdate{}}
 	}
 	return m, nil
 }

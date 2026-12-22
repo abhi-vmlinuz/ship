@@ -629,3 +629,52 @@ func TestReleaseToolRetagDryRun(t *testing.T) {
 		t.Fatalf("retag dry run missing move message:\n%s", text)
 	}
 }
+
+func TestUpdateToolsAndConfig(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	old := Version
+	Version = "0.1.3"
+	defer func() { Version = old }()
+
+	resps := serveInput(t,
+		requestLine(1, "tools/list", nil),
+		requestLine(2, "tools/call", callParams("ship_update_status", nil)),
+		requestLine(3, "tools/call", callParams("ship_update", map[string]any{"action": "install"})),
+		requestLine(4, "tools/call", callParams("ship_config", map[string]any{"action": "set", "key": "update.channel", "value": "beta"})),
+		requestLine(5, "tools/call", callParams("ship_config", map[string]any{"action": "set", "key": "update.check_interval", "value": "nope"})),
+	)
+	var list struct {
+		Tools []struct{ Name string } `json:"tools"`
+	}
+	if err := json.Unmarshal(resps[0].Result, &list); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, tl := range list.Tools {
+		names[tl.Name] = true
+	}
+	for _, want := range []string{"ship_update_status", "ship_update"} {
+		if !names[want] {
+			t.Fatalf("tools/list missing %s", want)
+		}
+	}
+	text, isErr := toolText(t, resps[1])
+	if isErr || !strings.Contains(text, "channel:") || !strings.Contains(text, "0.1.3") {
+		t.Fatalf("update status = %q isError=%v", text, isErr)
+	}
+	text, isErr = toolText(t, resps[2])
+	if !isErr || !strings.Contains(text, "confirm=true") {
+		t.Fatalf("install without confirm = %q isError=%v", text, isErr)
+	}
+	if text, isErr := toolText(t, resps[3]); isErr {
+		t.Fatalf("config set failed: %s", text)
+	}
+	g, err := config.LoadGlobal()
+	if err != nil || g.Update.Channel != "beta" {
+		t.Fatalf("global update = %+v err=%v", g.Update, err)
+	}
+	if text, isErr := toolText(t, resps[4]); !isErr || !strings.Contains(text, "unknown update check interval") {
+		t.Fatalf("invalid interval = %q isError=%v", text, isErr)
+	}
+}

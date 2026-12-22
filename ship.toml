@@ -12,7 +12,7 @@ env = []
 bins = ['ship=github.com/abhi-vmlinuz/ship']
 
 [version]
-ldflags = ''
+ldflags = '-X github.com/abhi-vmlinuz/ship/internal/update.DefaultPublicKey=RWTD4xpBLmOYKlpBZmp4jFfJ8hpg3p5v3bOlzl9bFpFDoJEN7D4nuPTG -X github.com/abhi-vmlinuz/ship/internal/update.RepoOwner=abhi-vmlinuz -X github.com/abhi-vmlinuz/ship/internal/update.RepoName=ship'
 
 [[version.files]]
 path = 'internal/cli/cli.go'
@@ -31,3 +31,15 @@ maintainer = 'Abhishek Vincent'
 description = ''
 license = 'Apache-2.0'
 homepage = 'https://github.com/abhi-vmlinuz/ship'
+
+[update]
+enabled = true
+owner = 'abhi-vmlinuz'
+repo = 'ship'
+binary = 'ship'
+asset = 'archive'
+public_key = 'RWTD4xpBLmOYKlpBZmp4jFfJ8hpg3p5v3bOlzl9bFpFDoJEN7D4nuPTG'
+channel = 'stable'
+health_command = ['--version']
+allow_package_replacement = false
+keep_backup = true

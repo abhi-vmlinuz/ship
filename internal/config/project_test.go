@@ -83,3 +83,15 @@ func TestSaveProjectRoundTrip(t *testing.T) {
 		t.Fatalf("out = %+v", out)
 	}
 }
+
+func TestProjectUpdatePolicy(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ship.toml"), []byte("[update]\nenabled = true\nowner = 'me'\nrepo = 'app'\nbinary = 'app'\npublic_key = 'RW'\nhealth_command = ['--version']\n"), 0o644)
+	p, err := LoadProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Update.Enabled || p.Update.Owner != "me" || p.Update.HealthCommand[0] != "--version" {
+		t.Fatalf("update = %+v", p.Update)
+	}
+}

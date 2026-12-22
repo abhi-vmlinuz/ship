@@ -39,3 +39,22 @@ func TestRegistryRoundTrip(t *testing.T) {
 		t.Fatalf("registry = %v", got)
 	}
 }
+
+func TestUpdatePreferencesRoundTrip(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	g := DefaultGlobal()
+	if g.Update.AutoCheck || g.Update.Channel != "stable" || g.Update.CheckInterval != "daily" {
+		t.Fatalf("defaults = %+v", g.Update)
+	}
+	g.Update = UpdateConfig{AutoCheck: true, Channel: "beta", CheckInterval: "hourly"}
+	if err := SaveGlobal(g); err != nil {
+		t.Fatal(err)
+	}
+	out, err := LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Update != g.Update {
+		t.Fatalf("update = %+v, want %+v", out.Update, g.Update)
+	}
+}
