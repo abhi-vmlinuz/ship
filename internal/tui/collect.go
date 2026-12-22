@@ -36,6 +36,7 @@ func CollectProjects() []ProjectRow {
 			pre = p.Prerelease
 		}
 		if st, err := detect.Repo(path); err == nil {
+			row.Tags = append([]string(nil), st.Tags...)
 			row.Latest = release.LatestTag(st.Tags)
 			row.Dirty = st.Dirty
 			if row.Forge == "" || row.Forge == "?" {

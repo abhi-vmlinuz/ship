@@ -877,3 +877,65 @@ func TestInitFormPassesFormats(t *testing.T) {
 		t.Fatalf("effect = %+v", effects[0])
 	}
 }
+
+func TestAttachFormUsesTagAndFormatDropdowns(t *testing.T) {
+	m := sized(withProjects("ship"), 120, 36)
+	m.Projects[0] = ProjectRow{
+		Name: "ship", Path: "/p/ship", Latest: "v0.1.4",
+		Tags:    []string{"v0.1.2", "v0.1.4", "v0.1.3-beta.1", "v0.1.3"},
+		Targets: []string{"linux/amd64"}, Formats: []string{"tar.gz", "deb", "rpm", "xbps"},
+	}
+	m, _ = m.Update(key('a'))
+	tagField := m.Form.Fields[fieldIndex(t, m.Form, "tag")]
+	if tagField.Kind != "choice" || tagField.Value != "v0.1.4" {
+		t.Fatalf("tag field = %+v", tagField)
+	}
+	wantTags := "v0.1.4,v0.1.3,v0.1.3-beta.1,v0.1.2"
+	if got := strings.Join(tagField.Options, ","); got != wantTags {
+		t.Fatalf("tag options = %q, want %q", got, wantTags)
+	}
+	formatsField := m.Form.Fields[fieldIndex(t, m.Form, "formats")]
+	if formatsField.Kind != "multiselect" || formatsField.Value != "tar.gz,deb,rpm,xbps" {
+		t.Fatalf("formats field = %+v", formatsField)
+	}
+	out := plain(m.View())
+	for _, want := range []string{"[ v0.1.4 v ]", "[ tar.gz,deb,rpm,xbps v ]"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("attach form missing dropdown %q:\n%s", want, out)
+		}
+	}
+
+	// Left/Right cycles the tag choice, and Enter opens the tag picker.
+	m, _ = m.Update(KeyMsg{Type: KeyRight})
+	if got := m.Form.Fields[fieldIndex(t, m.Form, "tag")].Value; got != "v0.1.3" {
+		t.Fatalf("right arrow tag = %q", got)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Form.Picker == nil || m.Form.Picker.FieldKey != "tag" || m.Form.Picker.Multi {
+		t.Fatalf("tag picker = %+v", m.Form.Picker)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyDown})
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if got := m.Form.Fields[fieldIndex(t, m.Form, "tag")].Value; got != "v0.1.3" {
+		t.Fatalf("picker tag = %q", got)
+	}
+
+	// Formats opens a multi-select picker; deselecting deb updates the spec.
+	m.Form.Selected = fieldIndex(t, m.Form, "formats")
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Form.Picker == nil || m.Form.Picker.FieldKey != "formats" || !m.Form.Picker.Multi {
+		t.Fatalf("formats picker = %+v", m.Form.Picker)
+	}
+	m, _ = m.Update(key('j'))
+	m, _ = m.Update(key(' '))
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	m, effects := m.Update(key('R'))
+	if len(effects) != 1 {
+		t.Fatalf("effects = %+v", effects)
+	}
+	spec := effects[0].(StartJob).Spec
+	if spec.Kind != "attach" || spec.Tag != "v0.1.3" || spec.Formats != "tar.gz,rpm,xbps" {
+		t.Fatalf("spec = %+v", spec)
+	}
+}

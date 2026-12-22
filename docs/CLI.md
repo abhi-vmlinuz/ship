@@ -320,9 +320,10 @@ the dashboard refreshes every few seconds.
 | settings | `j`/`k` move, `enter` edit/toggle, `w` save, `esc` close |
 | doctor | `r` re-check, `esc` back |
 
-The attach form takes the existing tag, package formats and an optional notes
-file; when notes are supplied the existing release description is replaced
-after the new assets are uploaded. In the release form, choice fields are
+The attach form takes the existing tag (single-select dropdown of repo tags),
+package formats (multi-select dropdown) and an optional notes file; when notes
+are supplied the existing release description is replaced after the new assets
+are uploaded. In the release form, choice fields are
 dropdowns, Left/Right changes toggle/choice values, and the Tag preview updates
 live from bump, prerelease, stable and retag; enabling Stable clears the
 prerelease id (disabling it restores the project default), and enabling Retag
