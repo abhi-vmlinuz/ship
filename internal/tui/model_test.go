@@ -612,3 +612,51 @@ func TestSettingsOnboardingActionOnlyWhenNeeded(t *testing.T) {
 		t.Fatal("onboarding action missing when setup is needed")
 	}
 }
+
+func TestSettingsUpdateInstallAndRollbackActions(t *testing.T) {
+	m := sized(New(), 120, 36)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), nil, "")
+	m.Settings.Category = 1 // Update
+	m.Settings.FocusRight = true
+	find := func(key string) int {
+		for i, f := range m.Settings.CategoryFields() {
+			if f.Key == key {
+				return i
+			}
+		}
+		t.Fatalf("field %q not found", key)
+		return -1
+	}
+
+	m.Settings.Selected = find("op.update_install")
+	m, effects := m.Update(KeyMsg{Type: KeyEnter})
+	if len(effects) != 1 {
+		t.Fatalf("install effects = %+v", effects)
+	}
+	if _, ok := effects[0].(InstallUpdate); !ok || !m.UpdateBusy {
+		t.Fatalf("install effect = %T busy=%v", effects, m.UpdateBusy)
+	}
+	m, _ = m.Update(UpdateInstallMsg{Action: "install", Result: upd.InstallResult{
+		Updated: true, To: "v0.2.0", Message: "updated /tmp/ship from 0.1.3 to v0.2.0",
+	}})
+	if m.UpdateBusy || m.UpdateInfo.Available || !strings.Contains(m.Status, "restart ship") {
+		t.Fatalf("after install: busy=%v info=%+v status=%q", m.UpdateBusy, m.UpdateInfo, m.Status)
+	}
+	if m.Settings.UpdateInfo.Available {
+		t.Fatal("settings status kept update available after install")
+	}
+
+	m.Settings.Selected = find("op.update_rollback")
+	m, effects = m.Update(KeyMsg{Type: KeyEnter})
+	if len(effects) != 1 {
+		t.Fatalf("rollback effects = %+v", effects)
+	}
+	if _, ok := effects[0].(RollbackUpdate); !ok || !m.UpdateBusy {
+		t.Fatalf("rollback effect = %T busy=%v", effects, m.UpdateBusy)
+	}
+	m, _ = m.Update(UpdateInstallMsg{Action: "rollback", Result: upd.InstallResult{Updated: true, Message: "rolled back /tmp/ship"}})
+	if m.UpdateBusy || !strings.Contains(m.Status, "restart ship") {
+		t.Fatalf("after rollback: busy=%v status=%q", m.UpdateBusy, m.Status)
+	}
+}

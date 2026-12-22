@@ -74,8 +74,9 @@ After a release, targets that produced no journal asset are shown as skipped
 instead of queued. Settings uses target and format pickers for global defaults
 and project overrides, then reloads the dashboard on save. Its Update category
 toggles automatic update checks, their interval and channel, runs a check on
-demand, and shows the cached result. Automatic checks only notify; installing
-an update stays an explicit `ship update`. Settings edits the global config and
+demand, installs an available update, rolls back the previous binary, and
+shows the cached result. Automatic checks only notify; installing an update
+stays an explicit action in the TUI, MCP or `ship update`. Settings edits the global config and
 the selected project's `ship.toml` in place (`w` writes them back). Doctor
 reuses `internal/doctor`,
 the same checks as `ship doctor`. Version editing reuses the version package.

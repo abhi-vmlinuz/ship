@@ -296,6 +296,26 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 				res, err := onboard.Run(context.Background())
 				events <- OnboardMsg{Result: res, Err: err}
 			}()
+		case InstallUpdate:
+			go func(version string) {
+				g, err := config.LoadGlobal()
+				if err != nil {
+					events <- UpdateInstallMsg{Action: "install", Err: err}
+					return
+				}
+				res, err := upd.ShipClient(g, version).Install(context.Background())
+				events <- UpdateInstallMsg{Action: "install", Result: res, Err: err}
+			}(m.Version)
+		case RollbackUpdate:
+			go func(version string) {
+				g, err := config.LoadGlobal()
+				if err != nil {
+					events <- UpdateInstallMsg{Action: "rollback", Err: err}
+					return
+				}
+				res, err := upd.ShipClient(g, version).Rollback(context.Background())
+				events <- UpdateInstallMsg{Action: "rollback", Result: res, Err: err}
+			}(m.Version)
 		case CheckUpdate:
 			go func(version string) {
 				g, err := config.LoadGlobal()

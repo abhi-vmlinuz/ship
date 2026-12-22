@@ -105,6 +105,13 @@ type UpdateCheckMsg struct {
 	Err    error
 }
 
+// UpdateInstallMsg delivers the result of installing or rolling back an update.
+type UpdateInstallMsg struct {
+	Action string // "install" or "rollback"
+	Result upd.InstallResult
+	Err    error
+}
+
 // StatusMsg surfaces the result of an async CLI operation (save, add, scan, init).
 type StatusMsg struct {
 	Text    string
@@ -163,6 +170,12 @@ type RunOnboard struct{}
 
 // CheckUpdate looks up the newest release for the configured channel.
 type CheckUpdate struct{}
+
+// InstallUpdate verifies and installs the newest release for the configured channel.
+type InstallUpdate struct{}
+
+// RollbackUpdate restores the binary saved by the last update.
+type RollbackUpdate struct{}
 
 // OpenSettings loads configuration for the settings screen.
 type OpenSettings struct {
@@ -1106,6 +1119,8 @@ func (s *Settings) rebuild() {
 		{Key: "global.update.check_interval", Category: "Update", Label: "Check Interval", Desc: "How often the automatic check may query the release feed", Kind: "choice", Value: s.Global.Update.CheckInterval, Options: []string{"hourly", "daily", "weekly"}},
 		{Key: "global.update.channel", Category: "Update", Label: "Update Channel", Desc: "stable follows final tags; beta also offers prereleases", Kind: "choice", Value: s.Global.Update.Channel, Options: []string{"stable", "beta"}},
 		{Key: "op.update_check", Category: "Update", Label: "Check for Updates Now", Desc: "Query the release feed and refresh the cached status", Kind: "action", Value: "Check"},
+		{Key: "op.update_install", Category: "Update", Label: "Install Available Update", Desc: "Verify, install and atomically replace the ship binary (ship update)", Kind: "action", Value: "Install"},
+		{Key: "op.update_rollback", Category: "Update", Label: "Rollback Last Update", Desc: "Restore the previous ship binary (ship update --rollback)", Kind: "action", Value: "Rollback"},
 		{Key: "update.status", Category: "Update", Label: "Update Status", Desc: "Cached result of the last check (never installed automatically)", Kind: "readonly", Value: upd.Summary(s.UpdateInfo)},
 		// Signing
 		{Key: "global.sign.key", Category: "Signing", Label: "Minisign Private Key", Desc: "Path to the secret key used to sign checksums.txt", Kind: "text", Value: s.Global.Sign.Key},
@@ -1320,6 +1335,7 @@ type Model struct {
 	ThemePrev    int
 	AnimFrame    int
 	UpdateInfo   upd.CheckResult
+	UpdateBusy   bool
 	Onboard      onboard.State
 	OnboardBusy  bool
 	OnboardErr   string
@@ -1464,6 +1480,30 @@ func (m Model) Update(msg Msg) (Model, []Effect) {
 			m.appendLog("update check failed: " + msg.Err.Error())
 		} else {
 			m.appendLog(m.Status)
+		}
+		return m, nil
+	case UpdateInstallMsg:
+		m.UpdateBusy = false
+		if msg.Err != nil {
+			m.Status = "update " + msg.Action + " failed: " + firstLine(msg.Err.Error())
+			m.appendLog(m.Status)
+			return m, nil
+		}
+		m.Status = msg.Result.Message
+		m.appendLog(m.Status)
+		if msg.Action == "install" && msg.Result.Updated {
+			m.UpdateInfo.Available = false
+			if msg.Result.To != "" {
+				m.UpdateInfo.Latest = msg.Result.To
+			}
+			m.Status += " (restart ship to run the new binary)"
+			if m.Settings != nil {
+				m.Settings.UpdateInfo = m.UpdateInfo
+				m.Settings.rebuild()
+			}
+		}
+		if msg.Action == "rollback" && msg.Result.Updated {
+			m.Status += " (restart ship to use the restored binary)"
 		}
 		return m, nil
 	case SettingsMsg:
@@ -2270,6 +2310,22 @@ func (m Model) runSettingsAction(key string) (Model, []Effect) {
 	case "op.update_check":
 		m.Status = "checking for ship updates..."
 		return m, []Effect{CheckUpdate{}}
+	case "op.update_install":
+		if m.UpdateBusy {
+			m.Status = "update already in progress"
+			return m, nil
+		}
+		m.UpdateBusy = true
+		m.Status = "installing ship update..."
+		return m, []Effect{InstallUpdate{}}
+	case "op.update_rollback":
+		if m.UpdateBusy {
+			m.Status = "update already in progress"
+			return m, nil
+		}
+		m.UpdateBusy = true
+		m.Status = "rolling back ship update..."
+		return m, []Effect{RollbackUpdate{}}
 	case "op.onboard":
 		if m.Onboard.Done {
 			m.Status = "already onboarded"

@@ -311,7 +311,10 @@ the dashboard refreshes every few seconds.
 
 The attach form takes the existing tag, package formats and an optional notes
 file; when notes are supplied the existing release description is replaced
-after the new assets are uploaded. The release options form covers every `ship release` flag: bump, tag,
+after the new assets are uploaded. Settings -> Update toggles automatic update
+checks, picks their interval and channel, runs a check on demand, installs an
+available update, rolls back the previous binary, and shows the cached result.
+The release options form covers every `ship release` flag: bump, tag,
 prerelease id, stable graduation, targets, asset mode, draft, dry-run, resume,
 publish-only, retag, no-commit and a notes file. Targets and package formats
 open multi-select pickers whose choices are passed as `--targets` and

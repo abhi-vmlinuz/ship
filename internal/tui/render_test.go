@@ -457,7 +457,7 @@ func TestSettingsUpdateCategory(t *testing.T) {
 	m.Settings.UpdateInfo = upd.CheckResult{CheckedAt: "2026-12-21T12:00:00Z", Current: "0.1.3", Latest: "v0.1.4", Channel: "stable", Available: true}
 	m.Settings.rebuild()
 	out := plain(m.View())
-	for _, want := range []string{"UPDATE", "Automatic Update Checks", "Check Interval", "Update Channel", "Check for Updates Now", "Update Status", "update available"} {
+	for _, want := range []string{"UPDATE", "Automatic Update Checks", "Check Interval", "Update Channel", "Check for Updates Now", "Install Available Update", "Rollback Last Update", "Update Status", "update available"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
