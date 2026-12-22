@@ -55,6 +55,19 @@ func frame(m Model) string {
 	return homeCursor + base + body + clearBelow + "\x1b[0m"
 }
 
+// cachedUpdateFor loads the last update check when it belongs to this binary
+// version, so a known update is visible immediately without a network call.
+func cachedUpdateFor(current string) upd.CheckResult {
+	res, err := upd.LoadResult()
+	if err != nil || !res.Available {
+		return upd.CheckResult{}
+	}
+	if strings.TrimPrefix(res.Current, "v") != strings.TrimPrefix(current, "v") {
+		return upd.CheckResult{}
+	}
+	return res
+}
+
 // Run starts the interactive UI and blocks until it exits.
 // It is the only impure part of the package.
 func Run(opts Options) int {
@@ -93,6 +106,7 @@ func Run(opts Options) int {
 	m.Version = opts.Version
 	m.NoColor = os.Getenv("NO_COLOR") != ""
 	m.ThemeIdx = loadSavedTheme()
+	m.UpdateInfo = cachedUpdateFor(m.Version)
 	if st, err := onboard.Inspect(); err == nil && !st.Done {
 		m.Screen = ScreenOnboard
 		m.Onboard = st

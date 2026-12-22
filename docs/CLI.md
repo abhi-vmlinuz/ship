@@ -339,6 +339,9 @@ prerelease id (disabling it restores the project default), and enabling Retag
 targets the latest existing tag. Settings -> Update toggles automatic update
 checks, picks their interval and channel, runs a check on demand, installs an
 available update, rolls back the previous binary, and shows the cached result.
+On startup the TUI loads the cached update result when it matches the running
+version, and a newer release is shown as a full-width yellow `UPDATE AVAILABLE`
+banner at the top of the dashboard and Settings screens.
 In Settings, Left/Right change choice and toggle values; Left returns to the
 category pane from text, readonly, multiselect and action fields. `h`/`l`/Tab
 always switch panes.

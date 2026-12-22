@@ -513,3 +513,30 @@ func TestTUIUsesEditReleaseInsteadOfAttachLabel(t *testing.T) {
 		t.Fatalf("form title = %q", form.Title)
 	}
 }
+
+func TestUpdateAvailableBannerIsProminentOnDashboardAndSettings(t *testing.T) {
+	m := sized(withProjects("ship"), 140, 36)
+	m.Version = "0.1.5"
+	m.UpdateInfo = upd.CheckResult{
+		CheckedAt: "2026-12-22T11:15:37Z", Current: "0.1.5", Latest: "v0.1.6", Channel: "stable", Available: true,
+	}
+	out := plain(m.View())
+	checkLines(t, out, 140, 36)
+	for _, want := range []string{"UPDATE AVAILABLE", "v0.1.6 is available", "running 0.1.5", "Install Available Update", "ship update"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("dashboard update banner missing %q:\n%s", want, out)
+		}
+	}
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), nil, "")
+	m.Settings.Category = 1 // Update
+	m.Settings.UpdateInfo = m.UpdateInfo
+	m.Settings.rebuild()
+	sout := plain(m.View())
+	checkLines(t, sout, 140, 36)
+	for _, want := range []string{"UPDATE AVAILABLE", "v0.1.6 is available", "running 0.1.5"} {
+		if !strings.Contains(sout, want) {
+			t.Fatalf("settings update banner missing %q:\n%s", want, sout)
+		}
+	}
+}
