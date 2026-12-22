@@ -1,40 +1,37 @@
 ## What changed
 
-### TUI release and attach forms
+### TUI
 
-- The release form now recalculates its tag preview live from `Bump`, `Prerelease id`, `Stable`, `Retag` and an explicit `Tag`.
-  - Enabling `Stable` clears the prerelease id and previews the final tag (for example `v0.1.2-beta.3` becomes `v0.1.2`).
-  - Disabling `Stable` restores the previous prerelease id, or the project default when none was entered.
-  - Enabling `Retag existing tag` fills the tag with the latest existing tag; disabling it clears the auto-filled tag.
-  - An empty tag field shows the derived tag as a placeholder instead of looking blank.
-- `Left`/`Right` arrow keys now change toggle and choice values in release forms and in Settings when the right pane is focused.
-- Choice fields such as `Bump` render as dropdown controls and open a single-select picker on `Enter`; `Space` still cycles values.
-- The attach form now uses dropdowns for the fields that have fixed choices:
-  - `Existing tag`: single-select dropdown of repository tags, sorted newest semver first.
-  - `Formats`: multi-select dropdown with `tar.gz` locked.
-  - `Notes file` stays a file browser and `Dry run` stays a toggle.
+- **`Attach` is now labelled `Edit Release`** across the dashboard footer, help screen, Settings action, form title and TUI job log. The CLI command remains `ship attach` for compatibility.
+- **Settings arrow-key navigation fixed**
+  - On choice and toggle fields, `Left`/`Right` still change the value.
+  - On text, readonly, multiselect and action fields, `Left` now returns focus to the category pane.
+  - `Right` from the category pane focuses the settings fields pane.
+  - `Tab`, `h` and `l` always switch panes.
+  - Footer hints and docs were updated to match.
+- **Running `ship` with no command now opens the TUI**, the same as `ship tui`.
+  - In a non-terminal, `ship` prints the existing TUI hint and exits with status 1.
+  - `ship --help` still prints the CLI usage.
 
-### Reliability and feature parity
+### Packaging
 
-- Global config, project registry, `ship.toml`, release journals, version files and the update-check cache are now written atomically (same-directory temp file, `fsync`, `chmod`, atomic rename, directory sync).
-- `ship attach` now supports multi-component and flat releases. It maps published tarballs or flat assets back to each binary and target, builds one native package per binary with the same package names as `ship release`, and discovers man pages/completions per binary.
-- The TUI target matrix now seeds configured non-tar package rows once, updates them from journal assets instead of duplicating them, and marks unbuilt configured formats as skipped when a journal exists.
-- MCP `ship_release` now accepts `formats` and `notes_file`.
-- MCP `ship_init_project` and the TUI init form now accept package formats.
-- Attach form tags are collected from the repository and preserved in project rows.
+- **Semver prerelease versions now map to package-safe versions** for deb, rpm and xbps:
+  - `0.1.3-beta` → `0.1.3~beta`
+  - `0.1.3-beta.1` → `0.1.3~beta.1`
+  - `0.1.3-alpha-1` → `0.1.3~alpha~1`
+  - build metadata such as `+ci` is dropped for package ordering
+- This keeps prereleases sorted **before** the final release and avoids putting an illegal `-` in RPM `Version:`.
+- The mapping is applied centrally in `pkgbuild.Build`, so both `ship release` and `ship attach` use it.
+- Tarball and release asset names keep the original semver release version.
 
 ### Documentation and tests
 
-- Updated `docs/CLI.md` and the TUI design notes for the release form, attach form and multi-component attach behavior.
-- Added regression tests for:
-  - stable/prerelease tag preview transitions and restore behavior
-  - retag auto-fill and cleanup
-  - left/right arrow changes and choice dropdown pickers
-  - attach tag/format dropdowns and resulting job specs
-  - format-row seeding and deduplication
-  - multi-component flat `attach`, including per-binary deb payloads
-  - atomic state writes
-  - MCP release/init option forwarding
+- Updated `docs/CLI.md`, `README.md`, `man/ship.1` and the TUI design notes.
+- Added tests for:
+  - bare `ship` opening the TUI
+  - Settings pane navigation from non-option fields
+  - `Edit Release` labels in the footer, help, Settings and form title
+  - prerelease package-version mapping and deb/rpm/xbps output names
 
 ## Verification
 
