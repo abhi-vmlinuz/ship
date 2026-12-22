@@ -6,7 +6,7 @@ import (
 )
 
 // Version is set at build time via -ldflags.
-var Version = "0.1.4"
+var Version = "0.1.5"
 
 const usage = `ship - signed release engine
 
