@@ -436,3 +436,48 @@ func TestDiscoverExtras(t *testing.T) {
 		t.Fatalf("other extras = %+v, %v", extras2, err)
 	}
 }
+
+func TestPackageVersionMapsPrereleases(t *testing.T) {
+	cases := map[string]string{
+		"1.2.3":         "1.2.3",
+		"v1.2.3":        "1.2.3",
+		"0.1.3-beta":    "0.1.3~beta",
+		"0.1.3-beta.1":  "0.1.3~beta.1",
+		"0.1.3-alpha-1": "0.1.3~alpha~1",
+		"0.1.3+build.5": "0.1.3",
+		"0.1.3-beta+ci": "0.1.3~beta",
+	}
+	for in, want := range cases {
+		if got := PackageVersion(in); got != want {
+			t.Fatalf("PackageVersion(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPrereleasePackageVersionsSortBeforeFinal(t *testing.T) {
+	in := testInput(t)
+	in.Version = "0.1.3-beta.1"
+	p, err := Build("deb", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(p) != "demo_0.1.3~beta.1_amd64.deb" {
+		t.Fatalf("deb path = %s", filepath.Base(p))
+	}
+	p, err = Build("xbps", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(p) != "demo-0.1.3~beta.1_1.x86_64.xbps" {
+		t.Fatalf("xbps path = %s", filepath.Base(p))
+	}
+	if _, err := exec.LookPath("rpmbuild"); err == nil {
+		p, err = Build("rpm", in)
+		if err != nil {
+			t.Fatalf("rpm prerelease: %v", err)
+		}
+		if filepath.Base(p) != "demo-0.1.3~beta.1-1.x86_64.rpm" {
+			t.Fatalf("rpm path = %s", filepath.Base(p))
+		}
+	}
+}
