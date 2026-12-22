@@ -2414,11 +2414,23 @@ func (m Model) updateSettings(k KeyMsg) (Model, []Effect) {
 			}
 			return m, nil
 		}
-		delta := -1
-		if k.Type == KeyRight {
-			delta = 1
+		fields := s.CategoryFields()
+		changesOption := false
+		if s.Selected >= 0 && s.Selected < len(fields) {
+			kind := fields[s.Selected].Kind
+			changesOption = kind == "toggle" || kind == "choice"
 		}
-		return m.adjustSettingsField(delta), nil
+		if changesOption {
+			delta := -1
+			if k.Type == KeyRight {
+				delta = 1
+			}
+			return m.adjustSettingsField(delta), nil
+		}
+		if k.Type == KeyLeft {
+			s.FocusRight = false
+		}
+		return m, nil
 	case k.Type == KeyRune && k.Rune == 'w':
 		return m, []Effect{SaveSettings{Global: s.Global, Project: s.Project, Path: s.Path}}
 	case k.Type == KeyEsc:

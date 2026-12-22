@@ -330,6 +330,9 @@ prerelease id (disabling it restores the project default), and enabling Retag
 targets the latest existing tag. Settings -> Update toggles automatic update
 checks, picks their interval and channel, runs a check on demand, installs an
 available update, rolls back the previous binary, and shows the cached result.
+In Settings, Left/Right change choice and toggle values; Left returns to the
+category pane from text, readonly, multiselect and action fields. `h`/`l`/Tab
+always switch panes.
 The release options form covers every `ship release` flag: bump, tag,
 prerelease id, stable graduation, targets, asset mode, draft, dry-run, resume,
 publish-only, retag, no-commit and a notes file. Targets and package formats

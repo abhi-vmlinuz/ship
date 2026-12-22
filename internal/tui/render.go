@@ -505,21 +505,21 @@ func (m Model) footer(w int) string {
 			}
 			hint += " | [esc] back"
 		} else if m.Settings != nil {
-			fieldHint := "[enter] edit"
+			fieldHint := "[←] pane | [enter] edit"
 			cf := m.Settings.CategoryFields()
 			if m.Settings.Selected >= 0 && m.Settings.Selected < len(cf) {
 				switch cf[m.Settings.Selected].Kind {
 				case "choice":
-					fieldHint = "[space/enter] cycle"
+					fieldHint = "[←/→/space/enter] change"
 				case "toggle":
-					fieldHint = "[space/enter] toggle"
+					fieldHint = "[←/→/space/enter] toggle"
 				case "select", "multiselect":
-					fieldHint = "[enter] choose"
+					fieldHint = "[←] pane | [enter] choose"
 				case "action":
-					fieldHint = "[enter] run"
+					fieldHint = "[←] pane | [enter] run"
 				}
 			}
-			hint = "[h/l/tab] pane | [j/k] move | [←/→] change | " + fieldHint
+			hint = "[h/l/tab] pane | [j/k] move | " + fieldHint
 			if m.Settings.Dirty {
 				hint += " | [w] save"
 			}
