@@ -55,6 +55,9 @@ func TestCollectProjects(t *testing.T) {
 	if r.Name != "demo" || r.Latest != "v0.2.0" || r.NextTag != "v0.2.1" || !r.Dirty {
 		t.Fatalf("row = %+v", r)
 	}
+	if len(r.Tags) != 2 {
+		t.Fatalf("row tags = %+v", r.Tags)
+	}
 }
 
 func TestCollectProjectsShowsJournal(t *testing.T) {

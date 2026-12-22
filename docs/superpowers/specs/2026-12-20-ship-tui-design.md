@@ -71,7 +71,8 @@ draft, retag, dry-run, resume, publish-only, no-commit, notes file). Targets
 and package formats are multi-select pickers in the release form; the chosen
 values are passed as `--targets` and `--formats` without editing `ship.toml`.
 After a release, targets that produced no journal asset are shown as skipped
-instead of queued. Settings uses target and format pickers for global defaults
+instead of queued. The attach form uses a tag dropdown, a package-format
+multi-select dropdown and an optional notes file picker. Settings uses target and format pickers for global defaults
 and project overrides, then reloads the dashboard on save. Its Update category
 toggles automatic update checks, their interval and channel, runs a check on
 demand, installs an available update, rolls back the previous binary, and

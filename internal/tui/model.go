@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
@@ -137,6 +139,7 @@ type ProjectRow struct {
 	NextTag    string
 	Targets    []string
 	Formats    []string
+	Tags       []string
 	Adapter    string
 	Asset      string
 	Prerelease string
@@ -1005,8 +1008,29 @@ func newAttachForm(row ProjectRow, formats []string) *Form {
 		formats = []string{"tar.gz"}
 	}
 	tag := row.Latest
-	if tag == "-" {
+	if tag == "-" || tag == "?" {
 		tag = ""
+	}
+	tagOptions := sortedTags(row.Tags)
+	if tag != "" {
+		found := false
+		for _, t := range tagOptions {
+			if t == tag {
+				found = true
+				break
+			}
+		}
+		if !found {
+			tagOptions = append([]string{tag}, tagOptions...)
+		}
+	}
+	tagField := Field{Key: "tag", Label: "Existing tag", Kind: "text", Value: tag}
+	if len(tagOptions) > 0 {
+		tagField.Kind = "choice"
+		tagField.Options = tagOptions
+		if tagField.Value == "" {
+			tagField.Value = tagOptions[0]
+		}
 	}
 	return &Form{
 		Title:   "attach packages to release: " + row.Name,
@@ -1014,12 +1038,28 @@ func newAttachForm(row ProjectRow, formats []string) *Form {
 		Project: row.Name,
 		Path:    row.Path,
 		Fields: []Field{
-			{Key: "tag", Label: "Existing tag", Kind: "text", Value: tag},
-			{Key: "formats", Label: "Formats (deb,rpm,xbps)", Kind: "text", Value: strings.Join(formats, ",")},
+			tagField,
+			{Key: "formats", Label: "Formats (deb,rpm,xbps)", Kind: "multiselect", Value: strings.Join(formats, ",")},
 			{Key: "notes", Label: "Notes file (optional)", Kind: "file"},
 			{Key: "dry-run", Label: "Dry run", Kind: "toggle"},
 		},
 	}
+}
+
+// sortedTags returns release tags newest semver first, then non-semver tags.
+func sortedTags(tags []string) []string {
+	out := append([]string(nil), tags...)
+	sort.SliceStable(out, func(i, j int) bool {
+		vi, vj := semver.IsValid(out[i]), semver.IsValid(out[j])
+		if vi && vj {
+			return semver.Compare(out[i], out[j]) > 0
+		}
+		if vi != vj {
+			return vi
+		}
+		return out[i] > out[j]
+	})
+	return out
 }
 
 func newAddProjectForm() *Form {
