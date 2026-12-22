@@ -48,12 +48,14 @@ ship version tquery            # show version sources
 ship version tquery set 0.2.0  # bump them
 ship release tquery --bump minor
 ship release tquery --tag v0.2.0 --retag   # rebuild an existing release
+ship update --check            # is a newer ship out?
 ship doctor                    # toolchains, keys, auth
 ```
 
 ## Documentation
 
 - [CLI reference](docs/CLI.md)
+- Shared update policy for all projects: `~/projects/UPDATE-POLICY.md`
 
 - Design: [docs/superpowers/specs/2026-12-20-ship-release-engine-design.md](docs/superpowers/specs/2026-12-20-ship-release-engine-design.md)
 - Plan: [docs/superpowers/plans/2026-12-20-ship-release-engine.md](docs/superpowers/plans/2026-12-20-ship-release-engine.md)

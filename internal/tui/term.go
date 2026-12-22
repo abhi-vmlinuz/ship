@@ -18,6 +18,7 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
 	"github.com/abhi-vmlinuz/ship/internal/history"
 	"github.com/abhi-vmlinuz/ship/internal/project"
+	upd "github.com/abhi-vmlinuz/ship/internal/update"
 )
 
 // Options configure an interactive run.
@@ -110,6 +111,24 @@ func Run(opts Options) int {
 	execEffects(m, effects, events, &cancel)
 	render()
 
+	updateRunning := false
+	autoCheck := func(m Model) {
+		if updateRunning || (m.Job != nil && m.Job.Running) {
+			return
+		}
+		g, err := config.LoadGlobal()
+		if err != nil || !upd.ShouldCheck(g, m.Version, time.Now()) {
+			return
+		}
+		updateRunning = true
+		go func() {
+			client := upd.ShipClient(g, m.Version)
+			res, err := client.RunCheck(context.Background())
+			events <- UpdateCheckMsg{Result: res, Err: err}
+		}()
+	}
+	autoCheck(m)
+
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	animTicker := time.NewTicker(200 * time.Millisecond)
@@ -124,6 +143,9 @@ func Run(opts Options) int {
 			}
 			render()
 		case msg := <-events:
+			if _, ok := msg.(UpdateCheckMsg); ok {
+				updateRunning = false
+			}
 			m, effects = m.Update(msg)
 			execEffects(m, effects, events, &cancel)
 			render()
@@ -136,6 +158,7 @@ func Run(opts Options) int {
 		case <-ticker.C:
 			m, effects = m.Update(TickMsg(time.Now()))
 			execEffects(m, effects, events, &cancel)
+			autoCheck(m)
 			render()
 		case <-winch:
 			render()
@@ -177,7 +200,8 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 					}
 					detected = detectRepoLicense(path)
 				}
-				events <- SettingsMsg{Global: g, Project: p, Path: path, DetectedLicense: detected, Err: err}
+				info, _ := upd.LoadResult()
+				events <- SettingsMsg{Global: g, Project: p, Path: path, DetectedLicense: detected, UpdateInfo: info, Err: err}
 			}(e.Path)
 		case SaveSettings:
 			go func(e SaveSettings) {
@@ -261,6 +285,17 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 				}
 				RunJob(ctx, spec, events)
 			}(e.Spec)
+		case CheckUpdate:
+			go func(version string) {
+				g, err := config.LoadGlobal()
+				if err != nil {
+					events <- UpdateCheckMsg{Err: err}
+					return
+				}
+				client := upd.ShipClient(g, version)
+				res, err := client.RunCheck(context.Background())
+				events <- UpdateCheckMsg{Result: res, Err: err}
+			}(m.Version)
 		case Abort:
 			if *cancel != nil {
 				(*cancel)()

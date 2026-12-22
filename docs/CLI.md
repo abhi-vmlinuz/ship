@@ -176,6 +176,29 @@ ship verify tquery
 ship verify tquery --tag v0.1.4
 ```
 
+### ship update
+
+```
+ship update [--check] [--yes] [--channel stable|beta] [--rollback] [--json]
+```
+
+Checks for a newer ship release and optionally installs it. `--check` only
+reports the result and refreshes the cache. `--rollback` restores the binary
+saved by the last update.
+
+Installation verifies the minisign signature over `checksums.txt` with the
+public key pinned in the binary, checks the archive sha256, health-checks the
+staged binary and atomically replaces the current one. Package-managed
+installs (dpkg, rpm, xbps, pacman) are refused with the matching upgrade command.
+Automatic checks are opt-in in Settings and never install anything.
+
+```sh
+ship update --check
+ship update
+ship update --yes --channel beta
+ship update --rollback
+```
+
 ### ship log
 
 ```
@@ -264,14 +287,17 @@ Runs a Model Context Protocol server on stdio (newline-delimited JSON-RPC 2.0),
 for AI assistants that want to drive ship. Tools: `ship_list_projects`,
 `ship_project_status`, `ship_doctor`, `ship_version`, `ship_release`,
 `ship_verify`, `ship_add_project`, `ship_init_project`, `ship_release_log`,
-`ship_journal`, `ship_notes` and `ship_config`. `ship_release` is a dry run by
+`ship_journal`, `ship_notes`, `ship_update_status`, `ship_update` and
+`ship_config`. `ship_release` is a dry run by
 default; it only releases when called with `dry_run=false` and
 `confirm=true`. It accepts `pre` and `stable` to override or graduate the
 project's prerelease channel, and `retag=true` to force-move an existing tag
 and overwrite its assets. `ship_project_status` reports the asset mode,
 prerelease channel and workspace components. `ship_add_project` and
-`ship_init_project` detect mixed-language workspaces. Every tool carries MCP
-annotations saying whether it is read-only or destructive. Logs never go to
+`ship_init_project` detect mixed-language workspaces. `ship_update` checks by
+default and only installs with `confirm=true`; package-managed installs are
+refused. Every tool carries MCP annotations saying whether it is read-only or
+destructive. Logs never go to
 stdout, which carries the protocol.
 
 ```sh
@@ -324,12 +350,31 @@ description = "interactive JSON query engine"
 license = "MIT"
 homepage = "https://github.com/abhi-vmlinuz/tquery"
 
+[update]                         # optional self-update policy
+enabled = true
+owner = "abhi-vmlinuz"
+repo = "tquery"
+binary = "tq"
+public_key = "RW..."            # pinned trust anchor
+health_command = ["--version"]
+allow_package_replacement = false
+keep_backup = true
+
 [sign]
 key = ""                  # empty falls back to the global key
 ```
 
 Global settings live in `~/.config/ship/config.toml`; the project registry in
-`~/.config/ship/projects.toml`.
+`~/.config/ship/projects.toml`. Global update preferences:
+
+```toml
+[update]
+auto_check = false       # background checks only; never auto-install
+check_interval = "daily" # hourly | daily | weekly
+channel = "stable"       # stable | beta
+```
+
+See the shared policy at `~/projects/UPDATE-POLICY.md` for the trust model and install rules.
 
 ## See also
 

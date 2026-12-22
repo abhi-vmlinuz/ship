@@ -64,6 +64,23 @@ type Component struct {
 	Env     []string `toml:"env,omitempty"`
 }
 
+// ProjectUpdate is the build-time update policy committed with an app. It
+// pins the trust anchor (public key), source repo, expected binary and the
+// self-replacement rules. Empty fields inherit project/global defaults or the
+// built-in safe defaults.
+type ProjectUpdate struct {
+	Enabled                 bool     `toml:"enabled"`
+	Owner                   string   `toml:"owner,omitempty"`
+	Repo                    string   `toml:"repo,omitempty"`
+	Binary                  string   `toml:"binary,omitempty"`
+	Asset                   string   `toml:"asset,omitempty"`
+	PublicKey               string   `toml:"public_key,omitempty"`
+	Channel                 string   `toml:"channel,omitempty"`
+	HealthCommand           []string `toml:"health_command,omitempty"`
+	AllowPackageReplacement bool     `toml:"allow_package_replacement,omitempty"`
+	KeepBackup              *bool    `toml:"keep_backup,omitempty"`
+}
+
 // Project is a repo's ship.toml plus the directory it was loaded from.
 type Project struct {
 	Name       string         `toml:"name"`
@@ -78,6 +95,7 @@ type Project struct {
 	Payload    ProjectPayload `toml:"payload"`
 	Sign       ProjectSign    `toml:"sign"`
 	Package    ProjectPackage `toml:"package"`
+	Update     ProjectUpdate  `toml:"update,omitempty"`
 }
 
 func LoadProject(dir string) (Project, error) {

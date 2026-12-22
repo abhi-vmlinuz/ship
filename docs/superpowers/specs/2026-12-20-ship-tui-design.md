@@ -69,7 +69,10 @@ live while a release runs. `x` aborts a running job. The release form covers
 every `ship release` flag (bump, tag, prerelease/stable, targets, asset mode,
 draft, retag, dry-run, resume, publish-only, no-commit, notes file). Settings
 edits the global config and the selected project's
-`ship.toml` in place (`w` writes them back). Doctor reuses `internal/doctor`,
+`ship.toml` in place (`w` writes them back); its Update category toggles
+automatic update checks, their interval and channel, runs a check on demand,
+and shows the cached result. Automatic checks only notify; installing an update
+stays an explicit `ship update`. Doctor reuses `internal/doctor`,
 the same checks as `ship doctor`. Version editing reuses the version package.
 
 The engine stays in the CLI: the TUI only assembles `release.Options`,

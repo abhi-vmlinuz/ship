@@ -22,6 +22,7 @@ commands:
   release  build, sign and publish a release
   attach   add package formats to an existing release
   verify   verify a published release
+  update   check for or install a newer ship
   log      release history
   init     wire the release convention into a repo
   mcp      run the MCP server on stdio
@@ -57,6 +58,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runAttach(args[1:], stdout, stderr)
 	case "verify":
 		return runVerify(args[1:], stdout, stderr)
+	case "update":
+		return runUpdate(args[1:], stdout, stderr)
 	case "log":
 		return runLog(args[1:], stdout, stderr)
 	case "doctor":

@@ -22,6 +22,7 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/project"
 	"github.com/abhi-vmlinuz/ship/internal/release"
 	"github.com/abhi-vmlinuz/ship/internal/ui"
+	upd "github.com/abhi-vmlinuz/ship/internal/update"
 	"github.com/abhi-vmlinuz/ship/internal/version"
 )
 
@@ -510,6 +511,24 @@ var extendedTools = []tool{
 		run: notesTool,
 	},
 	{
+		name:        "ship_update_status",
+		description: "Show ship's update preferences (automatic checks, interval, channel) and the cached result of the last release check. Read-only and offline.",
+		schema:      objectSchema(nil),
+		readOnly:    true,
+		run:         runUpdateStatus,
+	},
+	{
+		name:        "ship_update",
+		description: "Check for a newer ship release or install it. action=check (default) is read-only; action=install verifies the release signature and checksums, health-checks the new binary and atomically replaces the current one, but only with confirm=true. action=rollback restores the previous binary. Package-managed installs are refused.",
+		schema: objectSchema(map[string]any{
+			"action":  map[string]any{"type": "string", "enum": []string{"check", "install", "rollback"}, "description": "check (default), install or rollback"},
+			"channel": strProp("stable or beta, overriding the configured channel"),
+			"confirm": boolProp("must be true for install; without it the tool only checks"),
+		}),
+		destructive: true,
+		run:         runUpdate,
+	},
+	{
 		name:        "ship_config",
 		description: "Read or change the global ship configuration (targets, concurrency, signing key, public key). action=get returns it; action=set needs key and value and rewrites ~/.config/ship/config.toml.",
 		schema: objectSchema(map[string]any{
@@ -715,6 +734,27 @@ func configTool(_ context.Context, raw json.RawMessage) (string, error) {
 		g.Sign.Key = a.Value
 	case "sign.public_key":
 		g.Sign.PublicKey = a.Value
+	case "update.auto_check":
+		switch strings.ToLower(strings.TrimSpace(a.Value)) {
+		case "true", "on", "1", "yes":
+			g.Update.AutoCheck = true
+		case "false", "off", "0", "no":
+			g.Update.AutoCheck = false
+		default:
+			return "", fmt.Errorf("update.auto_check must be true or false")
+		}
+	case "update.check_interval":
+		iv, err := upd.NormalizeInterval(a.Value)
+		if err != nil {
+			return "", err
+		}
+		g.Update.CheckInterval = iv
+	case "update.channel":
+		ch, err := upd.NormalizeChannel(a.Value)
+		if err != nil {
+			return "", err
+		}
+		g.Update.Channel = ch
 	default:
 		return "", fmt.Errorf("unknown config key %q", a.Key)
 	}
@@ -736,4 +776,83 @@ func splitCSV(s string) []string {
 
 func intProp(desc string) map[string]any {
 	return map[string]any{"type": "integer", "description": desc}
+}
+
+func updateClient() (*upd.Client, error) {
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return nil, err
+	}
+	if !semver.IsValid("v"+strings.TrimPrefix(Version, "v")) || Version == "dev" {
+		return nil, fmt.Errorf("this build has no release version (%q), so it cannot check for updates", Version)
+	}
+	return upd.ShipClient(g, Version), nil
+}
+
+func runUpdateStatus(_ context.Context, _ json.RawMessage) (string, error) {
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return "", err
+	}
+	res, err := upd.LoadResult()
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "current:          %s\n", Version)
+	fmt.Fprintf(&b, "auto_check:       %v\n", g.Update.AutoCheck)
+	fmt.Fprintf(&b, "check_interval:   %s\n", g.Update.CheckInterval)
+	fmt.Fprintf(&b, "channel:          %s\n", g.Update.Channel)
+	fmt.Fprintf(&b, "last check:       %s\n", upd.Summary(res))
+	if res.CheckedAt != "" {
+		fmt.Fprintf(&b, "checked_at:       %s\n", res.CheckedAt)
+	}
+	return b.String(), nil
+}
+
+func runUpdate(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Action  string `json:"action"`
+		Channel string `json:"channel"`
+		Confirm bool   `json:"confirm"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	client, err := updateClient()
+	if err != nil {
+		return "", err
+	}
+	if a.Channel != "" {
+		ch, err := upd.NormalizeChannel(a.Channel)
+		if err != nil {
+			return "", err
+		}
+		client.Channel = ch
+	}
+	switch a.Action {
+	case "", "check":
+		res, err := client.RunCheck(ctx)
+		if err != nil {
+			return upd.Summary(res), err
+		}
+		return upd.Summary(res), nil
+	case "install":
+		if !a.Confirm {
+			return "", fmt.Errorf("install requires confirm=true; nothing was changed")
+		}
+		res, err := client.Install(ctx)
+		if err != nil {
+			return "", err
+		}
+		return res.Message, nil
+	case "rollback":
+		res, err := client.Rollback(ctx)
+		if err != nil {
+			return "", err
+		}
+		return res.Message, nil
+	default:
+		return "", fmt.Errorf("unknown update action %q (check, install or rollback)", a.Action)
+	}
 }

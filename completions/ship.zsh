@@ -18,6 +18,7 @@ _ship() {
     'release:build, sign and publish a release'
     'attach:add package formats to an existing release'
     'verify:verify a published release'
+    'update:check for or install a newer ship'
     'log:release history'
     'init:wire the release convention into a repo'
     'completion:print shell completion'
@@ -42,6 +43,8 @@ _ship() {
       _arguments '--tag[tag]:tag:($(git tag --list 2>/dev/null))' '--formats[formats]:formats:(deb rpm xbps)' '--dry-run[dry run]' '--yes[no prompts]' '1:project:_ship_projects' ;;
     verify)
       _arguments '--tag[tag]:tag:($(git tag --list 2>/dev/null))' '1:project:_ship_projects' ;;
+    update)
+      _arguments '--check[check only]' '--yes[no prompts]' '--channel[channel]:(stable beta)' '--rollback[restore previous binary]' '--json[json output]' ;;
     log)
       _arguments '-n[entries]:n:' '--json[json output]' '1:project:_ship_projects' ;;
     init)
