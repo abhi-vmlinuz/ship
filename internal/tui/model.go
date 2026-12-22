@@ -241,7 +241,7 @@ type JobSpec struct {
 // StepRow is one pipeline step on the run screen.
 type StepRow struct {
 	Name     string
-	Status   string // pending, running, ok, failed
+	Status   string // pending, running, ok, skipped, failed
 	Detail   string
 	Hint     string
 	Started  time.Time
@@ -387,7 +387,7 @@ func NewRunViewWith(project, tag string, targets, context []string, asset string
 	return r
 }
 
-var stepRE = regexp.MustCompile(`^\[\d+/\d+\] (\w+)(?: ok \(([^)]+)\)| failed: (.*))?$`)
+var stepRE = regexp.MustCompile(`^\[\d+/\d+\] (\w+)(?: ok \(([^)]*)\)| skipped(?: \(([^)]*)\))?| failed: (.*))?$`)
 
 func parseStepDuration(detail string) time.Duration {
 	if detail == "" {
@@ -439,9 +439,15 @@ func (r *RunView) Apply(line string) {
 						ar.Note = "signed"
 					}
 				}
-			case m[3] != "":
-				r.Steps[i].Status = "failed"
+			case strings.Contains(line, " skipped"):
+				r.Steps[i].Status = "skipped"
 				r.Steps[i].Detail = m[3]
+				if !r.Steps[i].Started.IsZero() {
+					r.Steps[i].Duration = now.Sub(r.Steps[i].Started)
+				}
+			case m[4] != "":
+				r.Steps[i].Status = "failed"
+				r.Steps[i].Detail = m[4]
 				if !r.Steps[i].Started.IsZero() {
 					r.Steps[i].Duration = now.Sub(r.Steps[i].Started)
 				}

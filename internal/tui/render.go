@@ -429,7 +429,7 @@ func runProgress(r *RunView) string {
 	done := 0
 	for _, s := range r.Steps {
 		switch s.Status {
-		case "ok":
+		case "ok", "skipped":
 			done++
 		case "failed":
 			return "failed at " + s.Name
@@ -555,6 +555,8 @@ func stepMarker(status string) string {
 		return "[>>]"
 	case "failed":
 		return "[!!]"
+	case "skipped":
+		return "[SKIP]"
 	default:
 		return "[--]"
 	}
@@ -833,6 +835,10 @@ func (m Model) richStepLines(innerW, innerH int) []string {
 			icon = m.paint(styleYellow, spinnerGlyph(m.AnimFrame))
 			name = m.paint(styleCyan, idxStr+" "+s.Name)
 			dur = m.paint(styleYellow, durText)
+		case "skipped":
+			icon = m.paint(styleYellow, "-")
+			name = m.paint(styleYellow, idxStr+" "+s.Name)
+			dur = m.paint(styleYellow, "skipped")
 		case "failed":
 			icon = m.paint(styleRed, "x")
 			name = m.paint(styleRed, idxStr+" "+s.Name)
@@ -858,6 +864,8 @@ func (m Model) richStepLines(innerW, innerH int) []string {
 				st := styleMuted
 				if s.Status == "failed" {
 					st = styleRed
+				} else if s.Status == "skipped" {
+					st = styleYellow
 				}
 				out = append(out, "   "+m.paint(st, "("+truncate(hint, innerW-6)+")"))
 			}

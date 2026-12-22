@@ -16,12 +16,14 @@ const (
 	StatusPending = "pending"
 	StatusRunning = "running"
 	StatusDone    = "done"
+	StatusSkipped = "skipped"
 	StatusFailed  = "failed"
 )
 
 type StepState struct {
 	Status     string `json:"status"`
 	Error      string `json:"error,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 	StartedAt  string `json:"started_at,omitempty"`
 	FinishedAt string `json:"finished_at,omitempty"`
 }

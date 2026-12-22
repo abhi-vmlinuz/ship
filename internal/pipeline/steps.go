@@ -170,16 +170,42 @@ func validateTargets(rc *Context) error {
 
 func BumpStep() Step {
 	return Step{Name: "bump", Run: func(ctx context.Context, rc *Context) error {
-		if len(rc.Project.Version.Files) == 0 {
-			return nil
+		files := rc.Project.Version.Files
+		if len(files) == 0 {
+			return Skip("no version files configured")
+		}
+		want := strings.TrimPrefix(rc.Version, "v")
+		already := map[int]bool{}
+		pending := 0
+		for i, vf := range files {
+			cur, err := version.ReadIn(filepath.Join(rc.Project.Path, vf.Path), vf.Section, vf.Pattern)
+			if err != nil {
+				return err
+			}
+			if strings.TrimPrefix(cur, "v") == want {
+				already[i] = true
+				continue
+			}
+			pending++
+		}
+		if pending == 0 {
+			return Skip("already at " + want)
 		}
 		if rc.DryRun {
-			for _, vf := range rc.Project.Version.Files {
-				logf(rc, "would bump %s to %s\n", vf.Path, rc.Version)
+			for i, vf := range files {
+				if already[i] {
+					logf(rc, "would skip %s (already at %s)\n", vf.Path, want)
+				} else {
+					logf(rc, "would bump %s to %s\n", vf.Path, rc.Version)
+				}
 			}
 			return nil
 		}
-		for _, vf := range rc.Project.Version.Files {
+		for i, vf := range files {
+			if already[i] {
+				logf(rc, "skipped %s (already at %s)\n", vf.Path, want)
+				continue
+			}
 			if err := version.BumpIn(filepath.Join(rc.Project.Path, vf.Path), vf.Section, vf.Pattern, rc.Version); err != nil {
 				return err
 			}

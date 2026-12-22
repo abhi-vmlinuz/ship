@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -39,6 +40,14 @@ type Step struct {
 	Run  func(context.Context, *Context) error
 }
 
+// SkipError marks a step as intentionally skipped rather than failed.
+type SkipError struct{ Reason string }
+
+func (e *SkipError) Error() string { return e.Reason }
+
+// Skip returns a SkipError with a human-readable reason.
+func Skip(reason string) error { return &SkipError{Reason: reason} }
+
 // SelectSteps keeps only the named steps, preserving order.
 func SelectSteps(steps []Step, names []string) []Step {
 	want := map[string]bool{}
@@ -75,7 +84,7 @@ func (r *Runner) Run(ctx context.Context, rc *Context) error {
 	total := len(r.Steps)
 	for i, s := range r.Steps {
 		label := fmt.Sprintf("[%d/%d] %s", i+1, total, s.Name)
-		if r.Resume && j.Steps[s.Name].Status == StatusDone {
+		if r.Resume && (j.Steps[s.Name].Status == StatusDone || j.Steps[s.Name].Status == StatusSkipped) {
 			logf(rc, "%s skipped (done)\n", label)
 			continue
 		}
@@ -95,6 +104,21 @@ func (r *Runner) Run(ctx context.Context, rc *Context) error {
 		err := s.Run(ctx, rc)
 		st.FinishedAt = time.Now().Format(time.RFC3339)
 		if err != nil {
+			var skip *SkipError
+			if errors.As(err, &skip) {
+				st.Status = StatusSkipped
+				st.Detail = skip.Reason
+				j.Steps[s.Name] = st
+				if err := save(); err != nil {
+					return err
+				}
+				if skip.Reason != "" {
+					logf(rc, "%s skipped (%s)\n", label, skip.Reason)
+				} else {
+					logf(rc, "%s skipped\n", label)
+				}
+				continue
+			}
 			st.Status = StatusFailed
 			st.Error = err.Error()
 			j.Steps[s.Name] = st

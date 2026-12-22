@@ -102,6 +102,9 @@ func CollectRelease(row ProjectRow) *RunView {
 					switch st.Status {
 					case pipeline.StatusDone:
 						r.Steps[i].Status = "ok"
+					case pipeline.StatusSkipped:
+						r.Steps[i].Status = "skipped"
+						r.Steps[i].Detail = st.Detail
 					case pipeline.StatusFailed:
 						r.Steps[i].Status = "failed"
 						r.Steps[i].Detail = st.Error
@@ -246,7 +249,7 @@ func journalSummary(project string) string {
 	done, failed := 0, ""
 	for name, st := range j.Steps {
 		switch st.Status {
-		case pipeline.StatusDone:
+		case pipeline.StatusDone, pipeline.StatusSkipped:
 			done++
 		case pipeline.StatusFailed:
 			failed = name
