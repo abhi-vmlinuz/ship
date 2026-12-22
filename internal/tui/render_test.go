@@ -490,3 +490,26 @@ func TestOnboardingScreenLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestTUIUsesEditReleaseInsteadOfAttachLabel(t *testing.T) {
+	m := sized(withProjects("ship"), 140, 32)
+	out := plain(m.View())
+	if !strings.Contains(out, "[a] Edit Release") || strings.Contains(out, "[a] Attach") {
+		t.Fatalf("dashboard footer should say Edit Release:\n%s", out)
+	}
+	m.Screen = ScreenHelp
+	if help := plain(m.View()); !strings.Contains(help, "edit packages or notes on an existing release") {
+		t.Fatalf("help should describe editing a release:\n%s", help)
+	}
+	s := NewSettings(config.DefaultGlobal(), nil, "")
+	for _, f := range s.Fields {
+		if f.Key == "op.attach" && f.Label != "Edit Release Packages / Notes" {
+			t.Fatalf("settings label = %q", f.Label)
+		}
+	}
+	row := withProjects("ship").Projects[0]
+	form := newAttachForm(row, nil)
+	if !strings.Contains(form.Title, "edit release:") {
+		t.Fatalf("form title = %q", form.Title)
+	}
+}

@@ -383,7 +383,7 @@ func (m Model) dashboardFooter(w int) []string {
 		if w < 116 {
 			items = append(items,
 				k("r", "Release"),
-				k("a", "Attach"),
+				k("a", "Edit"),
 				k("p", "Projects"),
 				k("v", "Verify"),
 				k("l", "Logs"),
@@ -395,7 +395,7 @@ func (m Model) dashboardFooter(w int) []string {
 		} else {
 			items = append(items,
 				k("r", "Release"),
-				k("a", "Attach"),
+				k("a", "Edit Release"),
 				k("p", "Projects"),
 				k("v", "Verify"),
 				k("l", "Full Log"),
@@ -542,9 +542,9 @@ func (m Model) footer(w int) string {
 			hint = "[x] abort | "
 		}
 		if w < 90 {
-			hint += "j/k | / filter | r release | a attach | v verify | s cfg | ? help | q quit"
+			hint += "j/k | / filter | r release | a edit | v verify | s cfg | ? help | q quit"
 		} else {
-			hint += "[j/k] move | [/] filter | [r] release | [a] attach | [v] verify | [s] settings | [d] doctor | [?] help | [q] quit"
+			hint += "[j/k] move | [/] filter | [r] release | [a] edit release | [v] verify | [s] settings | [d] doctor | [?] help | [q] quit"
 		}
 	}
 	if m.Status != "" {
@@ -1587,7 +1587,7 @@ func (m Model) viewSettings(w, h int) string {
 			{"w", "save global & project config changes"},
 			{"Esc", "cancel edit, return to sidebar, or exit"},
 			{"r", "release form (from dashboard)"},
-			{"a", "attach packages to release (from dashboard)"},
+			{"a", "edit release packages / notes (from dashboard)"},
 			{"v", "verify latest release (from dashboard)"},
 			{"H", "release history (from dashboard)"},
 			{"d", "doctor checks (from dashboard)"},
@@ -1830,7 +1830,7 @@ func (m Model) viewHelp(w, h int) string {
 		{"t", "theme picker (16 themes, live preview)"},
 		{"/", "filter projects"},
 		{"r", "release options (bump, tag, prerelease/stable, retag, targets, draft, dry-run, ...)"},
-		{"a", "attach packages to an existing release (ship attach)"},
+		{"a", "edit packages or notes on an existing release (ship attach)"},
 		{"V", "set the version of the selected project"},
 		{"v", "verify its latest release"},
 		{"s", "settings & CLI ops (config, add, scan, init, history)"},

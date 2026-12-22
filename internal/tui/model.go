@@ -1033,7 +1033,7 @@ func newAttachForm(row ProjectRow, formats []string) *Form {
 		}
 	}
 	return &Form{
-		Title:   "attach packages to release: " + row.Name,
+		Title:   "edit release: " + row.Name,
 		Action:  "attach",
 		Project: row.Name,
 		Path:    row.Path,
@@ -1402,7 +1402,7 @@ func (s *Settings) rebuild() {
 	// Release operations
 	s.Fields = append(s.Fields,
 		Field{Key: "op.release", Category: "Release", Label: "Start Release", Desc: "Configure bump, tag, targets, draft, or dry-run and ship (ship release)", Kind: "action", Value: "Open"},
-		Field{Key: "op.attach", Category: "Release", Label: "Attach Packages to Release", Desc: "Build & sign extra formats for an existing release (ship attach)", Kind: "action", Value: "Open"},
+		Field{Key: "op.attach", Category: "Release", Label: "Edit Release Packages / Notes", Desc: "Add & sign extra formats or replace notes for an existing release (ship attach)", Kind: "action", Value: "Open"},
 		Field{Key: "op.verify", Category: "Release", Label: "Verify Latest Release", Desc: "Download assets and verify minisign signature & checksums (ship verify)", Kind: "action", Value: "Run"},
 		Field{Key: "op.version", Category: "Release", Label: "Set Version", Desc: "Rewrite version strings across all configured source files (ship version set)", Kind: "action", Value: "Open"},
 		Field{Key: "op.history", Category: "Release", Label: "Release History", Desc: "View past releases recorded in state/history.jsonl (ship log)", Kind: "action", Value: "Open"},
