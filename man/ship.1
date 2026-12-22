@@ -3,8 +3,7 @@
 ship \- signed release engine for your own projects
 .SH SYNOPSIS
 .B ship
-.I command
-[\fIflags\fR] [\fIproject\fR]
+[\fIcommand\fR] [\fIflags\fR] [\fIproject\fR]
 .SH DESCRIPTION
 .B ship
 turns a git repository into a signed release: it detects the project, bumps
@@ -74,7 +73,9 @@ Write
 for the current repository.
 .TP
 .B tui
-Interactive dashboard over every registered project. Keys on the dashboard:
+Interactive dashboard over every registered project. Running
+.B ship
+with no command opens the same TUI. Keys on the dashboard:
 j/k move, g/G first/last, / filter, r release options, v verify,
 s settings, d doctor, V set version, l log, ? help, q quit. The release
 options form covers every release flag; R starts. On the run screen:

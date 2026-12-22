@@ -10,7 +10,9 @@ var Version = "0.1.5"
 
 const usage = `ship - signed release engine
 
-usage: ship <command> [flags]
+usage: ship [command] [flags]
+
+run without a command to open the interactive TUI.
 
 commands:
   onboard  create the signing key and global config (one-time)
@@ -33,8 +35,7 @@ commands:
 
 func Run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usage)
-		return 2
+		return runTui(nil, stdout, stderr)
 	}
 	switch args[0] {
 	case "--version":

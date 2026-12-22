@@ -41,6 +41,7 @@ source <(ship completion bash)   # or zsh / fish
 ## Usage
 
 ```sh
+ship                             # open the interactive TUI
 ship onboard                    # create the one-time signing key + global config
 ship add ~/projects/tquery     # detect + register a repo
 ship scan ~/projects --add     # discover and register everything

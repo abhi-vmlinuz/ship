@@ -42,3 +42,13 @@ func TestUpdateUsage(t *testing.T) {
 		t.Fatalf("unattended update exit = %d stderr = %q", code, errb.String())
 	}
 }
+
+func TestBareShipOpensTUI(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := Run(nil, &out, &errb); code != 1 {
+		t.Fatalf("bare ship in non-terminal should exit 1, got %d", code)
+	}
+	if !strings.Contains(out.String(), "TUI needs a terminal") {
+		t.Fatalf("bare ship did not try to open TUI: stdout=%q stderr=%q", out.String(), errb.String())
+	}
+}
