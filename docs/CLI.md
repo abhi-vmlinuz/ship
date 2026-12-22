@@ -454,6 +454,99 @@ keep_backup = true
 key = ""                  # empty falls back to the global key
 ```
 
+## Multiple binaries and mixed-language workspaces
+
+Use `adapter = "multi"` when one repository builds several binaries, possibly
+from different languages. Each unit is a `[[components]]` entry:
+
+```toml
+name = "nexus"
+forge = "github"
+owner = "abhi-vmlinuz"
+repo = "nexus-framework"
+prerelease = "beta"
+
+[build]
+adapter = "multi"
+targets = ["linux/amd64", "linux/arm64"]
+asset = "flat"          # raw binaries: <binary>-<os>-<arch>
+
+[[components]]
+name = "nexus-cli"
+path = "nexus-cli"
+adapter = "go"
+bins = ["nexus-cli=github.com/abhi-vmlinuz/nexus-framework/nexus-cli"]
+
+[[components]]
+name = "nexus-engine"
+path = "nexus-engine"
+adapter = "go"
+bins = ["nexus-engine=github.com/abhi-vmlinuz/nexus-framework/nexus-engine/cmd"]
+
+[[components]]
+name = "nexus-installer"
+path = "nexus-installer"
+adapter = "go"
+bins = ["nexus-installer=github.com/abhi-vmlinuz/nexus-framework/nexus-installer"]
+
+[[components]]
+name = "nexus-node-agent"
+path = "nexus-node-agent"
+adapter = "rust"
+```
+
+Each component field:
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Component name shown in logs and status |
+| `path` | Directory relative to the repo root; the adapter runs there |
+| `adapter` | `go`, `rust`, `node`, `python`, `shell` or `generic` |
+| `bins` | Go: `name=import/path` pairs to compile. Other adapters generally derive artifact names themselves (`generic` may use it for clarity) |
+| `command` | `generic` adapter command, run in `path` with `VERSION`, `TARGET_OS`, `TARGET_ARCH` and `OUT_DIR` exported |
+| `env` | Extra environment variables for this component, combined with `[build].env` |
+
+How component binaries are named:
+
+- **Go**: each entry in `bins` (`nexus-cli=...`) produces an artifact named `nexus-cli`.
+- **Rust**: the artifact name comes from `[package].name` in the component’s `Cargo.toml`; no `bins` entry is needed.
+- **Node**: runs `npm run build` if present, then takes every file from `dist/`; artifact names are the file basenames.
+- **Python**: runs `uv build`; artifact names come from the build output.
+- **Shell**: every `*.sh` in the component directory becomes an artifact named after the script.
+- **Generic**: executable files written by `command` into `OUT_DIR` become artifacts named after the files.
+
+Top-level `[build].targets` is applied to every component. `asset` controls
+the release layout across all components:
+
+- `bundle` (or empty): one `<project>_<version>_<os>_<arch>.tar.gz` containing every component binary.
+- `per-bin`: one `<binary>_<version>_<os>_<arch>.tar.gz` per component binary.
+- `flat`: raw `<binary>-<os>-<arch>` files, one per component binary.
+
+Native package formats (`[package].formats = ["deb", "rpm", "xbps"]`) are
+built one package per component binary, named after that binary. Man pages and
+completions are discovered per binary at the repository root, for example
+`man/nexus-cli.1` and `completions/nexus-cli.bash`.
+
+### Auto-detection
+
+`ship init` and `ship add` detect a workspace automatically when the repo root
+has no `go.mod`, `Cargo.toml`, `package.json` or `pyproject.toml`: they scan
+immediate subdirectories for those manifests and create `[[components]]` entries
+for Go, Rust, Node and Python. Hidden directories and `vendor`, `node_modules`,
+`target`, `dist`, `testdata` and `.git` are ignored. Shell and generic
+components must be added manually.
+
+If the root itself has a language manifest, ship treats the repo as a
+single-language project unless you explicitly configure `[[components]]` in
+`ship.toml`.
+
+Useful checks before pushing a release:
+
+```sh
+ship status nexus --json        # lists every component, adapter and bins
+ship release --dry-run          # shows which components and targets would build
+```
+
 Global settings live in `~/.config/ship/config.toml`; the project registry in
 `~/.config/ship/projects.toml`. Global update preferences:
 
