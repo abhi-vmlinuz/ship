@@ -349,6 +349,19 @@ func (m Model) dashboardHeader(w int) []string {
 	return m.roundBox("", []string{line}, w, 3, styleBorder, styleTitle, false)
 }
 
+func (m Model) updateBanner(w int) []string {
+	if !m.UpdateInfo.Available {
+		return nil
+	}
+	current := m.Version
+	if current == "" {
+		current = m.UpdateInfo.Current
+	}
+	line1 := " " + m.paint(styleGreen, m.UpdateInfo.Latest) + m.paint(styleWhite, " is available (running "+current+")")
+	line2 := " " + m.paint(styleCyan, "Press [s] -> Update -> Install Available Update") + m.paint(styleMuted, "  |  or run: ship update")
+	return m.roundBox("UPDATE AVAILABLE", []string{line1, line2}, w, 4, styleYellow, styleYellow, true)
+}
+
 func sanitizeSingleLine(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
@@ -1176,7 +1189,8 @@ func (m Model) viewDashboard(w, h int) string {
 
 	// Compact layout (or modal overlay) keeps the projects list visible on the
 	// left and matches 80x24 terminals cleanly.
-	bodyH := h - 2
+	banner := m.updateBanner(w)
+	bodyH := h - 2 - len(banner)
 	if bodyH < 3 {
 		bodyH = 3
 	}
@@ -1190,6 +1204,7 @@ func (m Model) viewDashboard(w, h int) string {
 	rightW := w - leftW
 
 	lines := []string{m.header(w)}
+	lines = append(lines, banner...)
 
 	switch {
 	case m.ShowThemes:
@@ -1341,8 +1356,9 @@ func (m Model) richSidebar(w, h int) []string {
 
 func (m Model) viewRichDashboard(w, h int) string {
 	hdr := m.dashboardHeader(w) // 3 rows
+	banner := m.updateBanner(w)
 	ftr := m.dashboardFooter(w) // 3 rows
-	bodyH := h - len(hdr) - len(ftr)
+	bodyH := h - len(hdr) - len(ftr) - len(banner)
 	if bodyH < 12 {
 		bodyH = 12
 	}
@@ -1414,6 +1430,7 @@ func (m Model) viewRichDashboard(w, h int) string {
 
 	var out []string
 	out = append(out, hdr...)
+	out = append(out, banner...)
 	if sideW > 0 {
 		pSide := m.richSidebar(sideW, bodyH)
 		out = append(out, joinCols(pSide, mainRows)...)
@@ -1507,14 +1524,16 @@ func (m Model) viewOnboard(w, h int) string {
 
 func (m Model) viewSettings(w, h int) string {
 	hdr := m.header(w)
+	banner := m.updateBanner(w)
 	ftr := m.footer(w)
-	bodyH := h - 2
+	bodyH := h - 2 - len(banner)
 	if bodyH < 6 {
 		bodyH = 6
 	}
 	if m.Settings == nil {
 		b := m.roundBox("PREFERENCES", []string{m.paint(styleMuted, " loading settings...")}, w, bodyH, styleBorder, styleTitle, true)
-		lines := append([]string{hdr}, b...)
+		lines := append([]string{hdr}, banner...)
+		lines = append(lines, b...)
 		lines = append(lines, ftr)
 		return strings.Join(lines[:h], "\n")
 	}
@@ -1765,6 +1784,7 @@ func (m Model) viewSettings(w, h int) string {
 	pRight := m.roundBox(rightTitle, mainRows, mainW, bodyH, rightBorder, styleTitle, true)
 
 	lines := []string{hdr}
+	lines = append(lines, banner...)
 	lines = append(lines, joinCols(pLeft, pRight)...)
 	lines = append(lines, ftr)
 	if len(lines) > h {
