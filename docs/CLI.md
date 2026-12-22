@@ -171,6 +171,12 @@ the TUI, toggling Retag prefills the Tag field with that tag and the empty Tag
 field shows the auto-derived next tag). Use it to replace a broken release; use
 `--publish-only` when only the upload failed.
 
+Native package versions are derived from the release version: semver
+prereleases such as `0.1.3-beta.1` become `0.1.3~beta.1` in deb, rpm and xbps
+so they sort before the final `0.1.3` and RPM never sees an illegal `-` in its
+`Version` field. Build metadata (`+...`) is dropped from package versions.
+Tarball and asset names still use the release version unchanged.
+
 Rust cross targets such as `linux/arm64` need both the rustup target and a
 cross linker. Preflight checks for both before bumping or building. When
 `aarch64-linux-gnu-gcc` is on `PATH`, ship passes the cargo linker and `CC_*`

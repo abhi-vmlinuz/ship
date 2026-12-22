@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 // Input is one binary to package for one target.
@@ -110,8 +111,34 @@ type SkipError struct{ Reason string }
 
 func (e *SkipError) Error() string { return e.Reason }
 
+// PackageVersion converts a semver release version into a version string
+// accepted by deb, rpm and xbps. A semver prerelease ("0.1.3-beta.1") becomes
+// "0.1.3~beta.1" so it sorts before the final "0.1.3" and never puts a hyphen
+// in the RPM Version field. Build metadata ("+...") is dropped because it is
+// not part of package ordering.
+func PackageVersion(version string) string {
+	v := strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if v == "" {
+		return v
+	}
+	if i := strings.IndexByte(v, '+'); i >= 0 {
+		v = v[:i]
+	}
+	i := strings.IndexByte(v, '-')
+	if i < 0 {
+		return v
+	}
+	core, pre := v[:i], v[i+1:]
+	if pre == "" {
+		return core
+	}
+	pre = strings.ReplaceAll(pre, "-", "~")
+	return core + "~" + pre
+}
+
 // Build writes the package and returns its path.
 func Build(format string, in Input) (string, error) {
+	in.Version = PackageVersion(in.Version)
 	switch format {
 	case "deb":
 		return buildDeb(in)
