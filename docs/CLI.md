@@ -358,7 +358,8 @@ project.
 The dashboard tracks each pipeline step, the build target matrix, produced
 artifacts, context info, the live log and the release notes preview for the
 selected project - seeded from its newest journal when idle, live during a
-release. On a machine without a signing key, the TUI opens a first-run
+release. The wide dashboard sidebar shows a compact block-art ship logo above
+the navigation hint when space allows. On a machine without a signing key, the TUI opens a first-run
 onboarding screen that creates the same key pair and config as
 `ship onboard`. Once complete, the screen is not shown again and the Settings
 Signing category shows onboarding as complete without a repeat action.

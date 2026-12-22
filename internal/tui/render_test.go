@@ -540,3 +540,15 @@ func TestUpdateAvailableBannerIsProminentOnDashboardAndSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestRichDashboardShowsShipLogo(t *testing.T) {
+	m := sized(withProjects("ship"), 140, 36)
+	m.Version = "0.1.5"
+	out := plain(m.View())
+	checkLines(t, out, 140, 36)
+	for _, want := range []string{"PROJECTS", "▄█▀▀▀▀▀▀▀█▄", "▀█▄▄▄▄▄█▀", "j/k:move /:filter"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("rich dashboard missing %q:\n%s", want, out)
+		}
+	}
+}

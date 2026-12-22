@@ -31,6 +31,17 @@ const (
 	styleKey     style = "\x1b[1;38;5;255m"
 )
 
+// shipLogoASCII is a compact terminal rendering of assets/ship-logo.svg:
+// rounded hexagon badge with the artifact stack, bridge, hull and waterline.
+var shipLogoASCII = []string{
+	"    ▄▄▄▄▄▄▄",
+	"  ▄█▀▀▀▀▀▀▀█▄",
+	" ██  ▄█▄  ██",
+	" ██▄█████▄██",
+	"  ▀█▄▄▄▄▄█▀",
+	"    ▀▀▀▀▀",
+}
+
 var visAnsiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]")
 
 // paint applies a style from the active theme and restores the base palette afterwards.
@@ -1339,9 +1350,21 @@ func (m Model) richSidebar(w, h int) []string {
 		}
 	}
 
-	// Fill space and place a subtle navigation hint at the bottom of the sidebar.
-	for len(rows) < innerH-1 {
-		rows = append(rows, "")
+	// Reserve the bottom of the sidebar for the ship mark when it fits, then
+	// the navigation hint. The mark stays out of the project list's way.
+	logoH := len(shipLogoASCII)
+	showLogo := len(rows)+logoH+1 <= innerH
+	if showLogo {
+		for len(rows) < innerH-logoH-1 {
+			rows = append(rows, "")
+		}
+		for _, line := range shipLogoASCII {
+			rows = append(rows, m.paint(styleActive, line))
+		}
+	} else {
+		for len(rows) < innerH-1 {
+			rows = append(rows, "")
+		}
 	}
 	if len(rows) < innerH {
 		hint := " j/k:move /:filter"
