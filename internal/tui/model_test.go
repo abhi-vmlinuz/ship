@@ -660,3 +660,30 @@ func TestSettingsUpdateInstallAndRollbackActions(t *testing.T) {
 		t.Fatalf("after rollback: busy=%v status=%q", m.UpdateBusy, m.Status)
 	}
 }
+
+func TestRetagToggleShowsAndTargetsLatestTag(t *testing.T) {
+	m := sized(withProjects("ship"), 120, 36)
+	m.Projects[0].Latest = "v0.1.4"
+	m.Projects[0].NextTag = "v0.1.5"
+	m, _ = m.Update(key('r'))
+	if out := plain(m.View()); !strings.Contains(out, "(auto: v0.1.5)") {
+		t.Fatalf("release form should show the derived tag:\n%s", out)
+	}
+	m.Form.Selected = fieldIndex(t, m.Form, "retag")
+	m, _ = m.Update(key(' '))
+	tag := m.Form.Fields[fieldIndex(t, m.Form, "tag")].Value
+	if tag != "v0.1.4" {
+		t.Fatalf("retag toggle should target latest tag v0.1.4, got %q", tag)
+	}
+	if out := plain(m.View()); !strings.Contains(out, "v0.1.4") {
+		t.Fatalf("release form should show retag tag:\n%s", out)
+	}
+	m, effects := m.Update(key('R'))
+	if len(effects) != 1 {
+		t.Fatalf("effects = %+v", effects)
+	}
+	spec := effects[0].(StartJob).Spec
+	if !spec.Retag || spec.Tag != "v0.1.4" {
+		t.Fatalf("spec = %+v, want retag of v0.1.4", spec)
+	}
+}

@@ -681,6 +681,8 @@ func (m Model) formLines(innerW int) []string {
 		case "text":
 			if isSel && m.Form.Editing {
 				val = val + "_  [EDITING]"
+			} else if val == "" && f.Placeholder != "" {
+				val = f.Placeholder
 			}
 		}
 		prefix := "  "

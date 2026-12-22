@@ -70,29 +70,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return res, err
 	}
 
-	tag := opts.Tag
-	if opts.PublishOnly && tag == "" {
-		t, err := LatestJournalTag(p.Name)
-		if err != nil {
-			return res, err
-		}
-		tag = t
-	}
-	if tag == "" {
-		latest := "-"
-		if repo, err := detect.Repo(opts.Dir); err == nil {
-			latest = LatestTag(repo.Tags)
-		}
-		pre := p.Prerelease
-		if opts.Stable {
-			pre = ""
-		} else if opts.Pre != "" {
-			pre = opts.Pre
-		}
-		tag, err = NextTagPre(latest, opts.Bump, pre)
-		if err != nil {
-			return res, err
-		}
+	tag, err := resolveReleaseTag(p, opts)
+	if err != nil {
+		return res, err
 	}
 	prerelease := semver.IsValid(tag) && semver.Prerelease(tag) != ""
 	version := strings.TrimPrefix(tag, "v")
@@ -165,6 +145,35 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// resolveReleaseTag chooses the tag for a run: explicit tag, publish-only
+// journal tag, the latest existing tag for a retag without an explicit tag,
+// or the next semver from the bump and prerelease channel.
+func resolveReleaseTag(p config.Project, opts Options) (string, error) {
+	if opts.Tag != "" {
+		return opts.Tag, nil
+	}
+	if opts.PublishOnly {
+		return LatestJournalTag(p.Name)
+	}
+	latest := "-"
+	if repo, err := detect.Repo(opts.Dir); err == nil {
+		latest = LatestTag(repo.Tags)
+	}
+	if opts.Retag {
+		if latest == "-" || latest == "" {
+			return "", fmt.Errorf("no existing tag to retag")
+		}
+		return latest, nil
+	}
+	pre := p.Prerelease
+	if opts.Stable {
+		pre = ""
+	} else if opts.Pre != "" {
+		pre = opts.Pre
+	}
+	return NextTagPre(latest, opts.Bump, pre)
 }
 
 // LatestJournalTag finds the most recent release journal for a project.

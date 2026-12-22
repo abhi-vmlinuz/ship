@@ -162,8 +162,10 @@ ship release tquery --tag v0.2.0 --retag   # rebuild an existing tag in place
 `--retag` is destructive: it moves the tag to HEAD, force-pushes it, and
 overwrites existing release assets with the same names. Build and sign still
 finish before the tag moves, so a failed rebuild leaves the old tag untouched.
-Use it to replace a broken release; use `--publish-only` when only the upload
-failed.
+When `--retag` is passed without `--tag`, the latest existing tag is used (in
+the TUI, toggling Retag prefills the Tag field with that tag and the empty Tag
+field shows the auto-derived next tag). Use it to replace a broken release; use
+`--publish-only` when only the upload failed.
 
 Rust cross targets such as `linux/arm64` need both the rustup target and a
 cross linker. Preflight checks for both before bumping or building. When

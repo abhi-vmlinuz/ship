@@ -733,14 +733,15 @@ func (r *RunView) Elapsed(now time.Time) time.Duration {
 
 // Field is one row of an editable form or settings category.
 type Field struct {
-	Key      string
-	Label    string
-	Desc     string
-	Category string
-	Value    string
-	Kind     string // text, toggle, choice, action
-	Options  []string
-	Bool     bool
+	Key         string
+	Label       string
+	Desc        string
+	Category    string
+	Value       string
+	Kind        string // text, toggle, choice, action
+	Options     []string
+	Bool        bool
+	Placeholder string
 }
 
 // Form is a modal editor for release options or a version.
@@ -749,6 +750,7 @@ type Form struct {
 	Action      string // release, version, attach, add, scan, init
 	Project     string
 	Path        string
+	ExistingTag string
 	Fields      []Field
 	Selected    int
 	Editing     bool
@@ -762,14 +764,23 @@ func newReleaseForm(row ProjectRow) *Form {
 		asset = "bundle"
 	}
 	pre := row.Prerelease
+	existingTag := row.Latest
+	if existingTag == "-" || existingTag == "?" {
+		existingTag = ""
+	}
+	placeholder := "(auto from bump)"
+	if row.NextTag != "" && row.NextTag != "?" {
+		placeholder = "(auto: " + row.NextTag + ")"
+	}
 	return &Form{
-		Title:   "release " + row.Name,
-		Action:  "release",
-		Project: row.Name,
-		Path:    row.Path,
+		Title:       "release " + row.Name,
+		Action:      "release",
+		Project:     row.Name,
+		Path:        row.Path,
+		ExistingTag: existingTag,
 		Fields: []Field{
 			{Key: "bump", Label: "Bump", Kind: "choice", Value: "patch", Options: []string{"patch", "minor", "major"}},
-			{Key: "tag", Label: "Tag (empty = from bump)", Kind: "text"},
+			{Key: "tag", Label: "Tag (empty = from bump)", Kind: "text", Placeholder: placeholder},
 			{Key: "pre", Label: "Prerelease id (empty = config)", Kind: "text", Value: pre},
 			{Key: "stable", Label: "Stable (ignore prerelease)", Kind: "toggle"},
 			{Key: "targets", Label: "Targets", Kind: "multiselect", Value: strings.Join(row.Targets, ",")},
@@ -2011,6 +2022,21 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 		switch fl.Kind {
 		case "toggle":
 			fl.Bool = !fl.Bool
+			if fl.Key == "retag" && fl.Bool {
+				// Retagging an existing release without an explicit tag should
+				// target the project's latest tag, not the next bumped tag.
+				target := f.ExistingTag
+				if target != "" {
+					for i := range f.Fields {
+						if f.Fields[i].Key == "tag" && strings.TrimSpace(f.Fields[i].Value) == "" {
+							f.Fields[i].Value = target
+						}
+					}
+					m.Status = "retag target: " + target
+				} else {
+					m.Status = "no existing tag to retag"
+				}
+			}
 		case "choice":
 			for i, o := range fl.Options {
 				if o == fl.Value {
