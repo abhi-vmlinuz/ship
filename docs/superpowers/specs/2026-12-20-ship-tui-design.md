@@ -67,12 +67,17 @@ pipeline steps, build target matrix, context info, artifacts, live logs and a
 release notes preview - seeded from the newest journal when idle and updated
 live while a release runs. `x` aborts a running job. The release form covers
 every `ship release` flag (bump, tag, prerelease/stable, targets, asset mode,
-draft, retag, dry-run, resume, publish-only, no-commit, notes file). Settings
-edits the global config and the selected project's
-`ship.toml` in place (`w` writes them back); its Update category toggles
-automatic update checks, their interval and channel, runs a check on demand,
-and shows the cached result. Automatic checks only notify; installing an update
-stays an explicit `ship update`. Doctor reuses `internal/doctor`,
+draft, retag, dry-run, resume, publish-only, no-commit, notes file). Targets
+and package formats are multi-select pickers in the release form; the chosen
+values are passed as `--targets` and `--formats` without editing `ship.toml`.
+After a release, targets that produced no journal asset are shown as skipped
+instead of queued. Settings uses target and format pickers for global defaults
+and project overrides, then reloads the dashboard on save. Its Update category
+toggles automatic update checks, their interval and channel, runs a check on
+demand, and shows the cached result. Automatic checks only notify; installing
+an update stays an explicit `ship update`. Settings edits the global config and
+the selected project's `ship.toml` in place (`w` writes them back). Doctor
+reuses `internal/doctor`,
 the same checks as `ship doctor`. Version editing reuses the version package.
 
 The engine stays in the CLI: the TUI only assembles `release.Options`,
