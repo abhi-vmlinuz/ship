@@ -816,3 +816,64 @@ func TestSettingsArrowKeysChangeChoices(t *testing.T) {
 		t.Fatal("settings should be dirty after arrow changes")
 	}
 }
+
+func TestRetagToggleOffClearsAutoTagAndStableRestoresCustomPre(t *testing.T) {
+	m := withProjects("ship")
+	m.Projects[0].Latest = "v0.1.4"
+	m.Projects[0].NextTag = "v0.1.5"
+	m, _ = m.Update(key('r'))
+	tag := func() Field { return m.Form.Fields[fieldIndex(t, m.Form, "tag")] }
+	m.Form.Selected = fieldIndex(t, m.Form, "retag")
+	m, _ = m.Update(key(' '))
+	if tag().Value != "v0.1.4" {
+		t.Fatalf("retag fill = %q", tag().Value)
+	}
+	m, _ = m.Update(key(' '))
+	if tag().Value != "" {
+		t.Fatalf("toggling retag off should clear auto-filled tag, got %q", tag().Value)
+	}
+
+	m.Form.Fields[fieldIndex(t, m.Form, "pre")].Value = "rc"
+	m.Form.Selected = fieldIndex(t, m.Form, "stable")
+	m, _ = m.Update(key(' '))
+	if m.Form.Fields[fieldIndex(t, m.Form, "pre")].Value != "" {
+		t.Fatal("stable should clear custom pre")
+	}
+	m, _ = m.Update(key(' '))
+	if got := m.Form.Fields[fieldIndex(t, m.Form, "pre")].Value; got != "rc" {
+		t.Fatalf("stable off should restore custom pre, got %q", got)
+	}
+}
+
+func TestSeedFormatsAddsQueuedPackageRowsOnce(t *testing.T) {
+	r := NewRunViewWith("ship", "v0.1.4", []string{"linux/amd64", "linux/arm64"}, nil, "flat", nil)
+	r.Formats = []string{"tar.gz", "deb", "rpm"}
+	r.SeedFormats([]string{"linux/amd64", "linux/arm64"})
+	r.SeedFormats([]string{"linux/amd64", "linux/arm64"}) // idempotent
+	counts := map[string]int{}
+	for _, tg := range r.Targets {
+		counts[tg.Name]++
+	}
+	for _, want := range []string{"linux/amd64", "linux/arm64", "amd64/deb", "amd64/rpm", "arm64/deb", "arm64/rpm"} {
+		if counts[want] != 1 {
+			t.Fatalf("target %q count = %d (targets: %+v)", want, counts[want], r.Targets)
+		}
+	}
+	if counts["amd64/tar.gz"] != 0 {
+		t.Fatalf("tar.gz must not add a duplicate row: %+v", r.Targets)
+	}
+}
+
+func TestInitFormPassesFormats(t *testing.T) {
+	m := New()
+	m.Form = newInitForm(t.TempDir())
+	m.Form.Fields[fieldIndex(t, m.Form, "formats")].Value = "deb,rpm"
+	m, effects := m.Update(key('R'))
+	if len(effects) != 1 {
+		t.Fatalf("effects = %+v", effects)
+	}
+	eff, ok := effects[0].(InitProject)
+	if !ok || eff.Formats != "deb,rpm" {
+		t.Fatalf("effect = %+v", effects[0])
+	}
+}

@@ -73,12 +73,14 @@ var toolRegistry = []tool{
 	},
 	{
 		name:        "ship_release",
-		description: "Run the release pipeline for a project: bump version files, build every component, package, sign, tag and publish. Defaults to a dry run that prints what would happen; a real release only happens with dry_run=false and confirm=true. bump is patch (default), minor or major, and tag overrides bump. A prerelease channel configured in ship.toml is kept (beta -> beta.1 -> beta.2); pre overrides it and stable graduates to a final tag, and prerelease tags are marked as prereleases on the forge. targets is a comma-separated os/arch list. retag moves an existing tag to HEAD, force-pushes it and overwrites the existing release assets. publish_only retries the upload from the journal, resume continues a failed run, no_commit leaves the version bump uncommitted.",
+		description: "Run the release pipeline for a project: bump version files, build every component, package, sign, tag and publish. Defaults to a dry run that prints what would happen; a real release only happens with dry_run=false and confirm=true. bump is patch (default), minor or major, and tag overrides bump. A prerelease channel configured in ship.toml is kept (beta -> beta.1 -> beta.2); pre overrides it and stable graduates to a final tag, and prerelease tags are marked as prereleases on the forge. targets is a comma-separated os/arch list, formats overrides package formats, and notes_file uses notes from a file when creating the release. retag moves an existing tag to HEAD, force-pushes it and overwrites the existing release assets. publish_only retries the upload from the journal, resume continues a failed run, no_commit leaves the version bump uncommitted.",
 		schema: objectSchema(map[string]any{
 			"project":      strProp("registered project name or path; defaults to the current directory"),
 			"tag":          strProp("explicit tag, overriding bump"),
 			"bump":         map[string]any{"type": "string", "enum": []string{"patch", "minor", "major"}, "description": "semver component to bump (default patch)"},
 			"targets":      strProp("comma-separated os/arch targets, overriding project and global config"),
+			"formats":      strProp("comma-separated package formats (deb,rpm,xbps), overriding project [package].formats"),
+			"notes_file":   strProp("release notes file used when creating the release"),
 			"pre":          strProp("prerelease identifier for the next tag, e.g. beta (overrides ship.toml)"),
 			"stable":       boolProp("cut a final tag even if ship.toml sets prerelease"),
 			"dry_run":      boolProp("run the pipeline without changing anything; defaults to true, and a real release also requires confirm=true"),
@@ -378,6 +380,8 @@ type releaseArgs struct {
 	Tag         string `json:"tag"`
 	Bump        string `json:"bump"`
 	Targets     string `json:"targets"`
+	Formats     string `json:"formats"`
+	NotesFile   string `json:"notes_file"`
 	Pre         string `json:"pre"`
 	Stable      bool   `json:"stable"`
 	DryRun      *bool  `json:"dry_run"`
@@ -413,9 +417,9 @@ func runRelease(ctx context.Context, raw json.RawMessage) (string, error) {
 	dry, note := a.effectiveDryRun()
 	var log bytes.Buffer
 	opts := release.Options{
-		Dir: dir, Tag: a.Tag, Bump: a.Bump, Targets: a.Targets, Pre: a.Pre, Stable: a.Stable, Draft: a.Draft, Retag: a.Retag,
-		DryRun: dry, Resume: a.Resume, PublishOnly: a.PublishOnly, NoCommit: a.NoCommit,
-		Log: &log,
+		Dir: dir, Tag: a.Tag, Bump: a.Bump, Targets: a.Targets, Formats: splitCSV(a.Formats), Pre: a.Pre, Stable: a.Stable,
+		Draft: a.Draft, Retag: a.Retag, DryRun: dry, Resume: a.Resume, PublishOnly: a.PublishOnly, NoCommit: a.NoCommit,
+		NotesFile: a.NotesFile, Log: &log,
 	}
 	if !dry {
 		opts.Confirm = func(string) bool { return true }
@@ -479,10 +483,11 @@ var extendedTools = []tool{
 	},
 	{
 		name:        "ship_init_project",
-		description: "Write ship.toml for a repository without registering it. Mixed-language repos are auto-detected as [[components]]; lang forces a single adapter. Mutates the working tree.",
+		description: "Write ship.toml for a repository without registering it. Mixed-language repos are auto-detected as [[components]]; lang forces a single adapter and formats seeds [package].formats. Mutates the working tree.",
 		schema: objectSchema(map[string]any{
-			"path": strProp("repository path; defaults to the current directory"),
-			"lang": strProp("force an adapter: go, rust, node, python, shell or generic"),
+			"path":    strProp("repository path; defaults to the current directory"),
+			"lang":    strProp("force an adapter: go, rust, node, python, shell or generic"),
+			"formats": strProp("comma-separated package formats to seed beside tar.gz (deb,rpm,xbps)"),
 		}),
 		run: runInitProject,
 	},
@@ -548,7 +553,7 @@ var extendedTools = []tool{
 		description: "Read or change the global ship configuration (targets, concurrency, signing key, public key). action=get returns it; action=set needs key and value and rewrites ~/.config/ship/config.toml.",
 		schema: objectSchema(map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"get", "set"}, "description": "get or set"},
-			"key":    strProp("targets, concurrency, sign.key or sign.public_key"),
+			"key":    strProp("targets, concurrency, sign.key, sign.public_key, update.auto_check, update.check_interval or update.channel"),
 			"value":  strProp("new value when setting"),
 		}),
 		run: configTool,
@@ -604,8 +609,9 @@ func runAddProject(_ context.Context, raw json.RawMessage) (string, error) {
 
 func runInitProject(_ context.Context, raw json.RawMessage) (string, error) {
 	var a struct {
-		Path string `json:"path"`
-		Lang string `json:"lang"`
+		Path    string `json:"path"`
+		Lang    string `json:"lang"`
+		Formats string `json:"formats"`
 	}
 	if err := decodeArgs(raw, &a); err != nil {
 		return "", err
@@ -618,7 +624,7 @@ func runInitProject(_ context.Context, raw json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p, checks, err := project.Init(project.InitOptions{Dir: abs, Lang: a.Lang})
+	p, checks, err := project.Init(project.InitOptions{Dir: abs, Lang: a.Lang, Formats: splitCSV(a.Formats)})
 	if err != nil {
 		return "", err
 	}

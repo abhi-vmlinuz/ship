@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/fileutil"
 )
 
 const (
@@ -73,12 +74,9 @@ func LoadJournal(path string) (*Journal, error) {
 }
 
 func (j *Journal) Save(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(j, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o644)
+	return fileutil.WriteFile(path, b, 0o644)
 }

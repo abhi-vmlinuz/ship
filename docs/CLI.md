@@ -204,6 +204,11 @@ the new assets are uploaded (or edits it alone when no new package format is
 requested). Without the flag the release notes are left untouched. A missing
 notes file fails before downloading or building anything.
 
+Multi-component and flat releases are supported: attach maps the published
+tarballs or flat assets back to each binary/target and builds one native
+package per binary using the same package names and per-binary man/completions
+as `ship release`.
+
 ```sh
 ship attach tquery --formats deb,rpm
 ship attach tquery --tag v0.1.4 --formats xbps --notes-file RELEASE_NOTES.md

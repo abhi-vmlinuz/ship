@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/abhi-vmlinuz/ship/internal/artifact"
@@ -146,62 +147,35 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 		}
 	}
 
-	// Binaries come from the published tarballs: <name>_<version>_<os>_<arch>.tar.gz.
-	binaries := map[string]string{}
-	for _, a := range existing {
-		base := filepath.Base(a)
-		prefix := p.Name + "_" + version + "_"
-		if !strings.HasSuffix(base, ".tar.gz") || !strings.HasPrefix(base, prefix) {
-			continue
-		}
-		target := strings.TrimSuffix(strings.TrimPrefix(base, prefix), ".tar.gz")
-		extDir := filepath.Join(work, "extract", strings.TrimSuffix(base, ".tar.gz"))
-		if _, err := os.Stat(extDir); err != nil {
-			if opts.DryRun {
-				continue
-			}
-			if _, err := artifact.Extract(extDir, a); err != nil {
-				return tag, err
-			}
-		}
-		for _, b := range p.Build.Bins {
-			binName, _, _ := strings.Cut(b, "=")
-			matches, _ := filepath.Glob(filepath.Join(extDir, "*", binName))
-			if len(matches) == 0 {
-				matches, _ = filepath.Glob(filepath.Join(extDir, binName))
-			}
-			if len(matches) > 0 {
-				binaries[target] = matches[0]
-				break
-			}
-		}
-	}
+	// Resolve the published binaries (tarballs or flat assets) and build one
+	// native package per binary and target, matching `ship release` naming.
+	binaries := collectAttachBinaries(p, existing, work, opts.DryRun)
 	if len(binaries) == 0 && !opts.DryRun {
-		return tag, fmt.Errorf("no released tarball found for %s %s", p.Name, tag)
+		return tag, fmt.Errorf("no released binaries found for %s %s", p.Name, tag)
 	}
 
 	var added []string
 	for _, f := range wanted {
-		for target, bin := range binaries {
-			_, arch, _ := strings.Cut(target, "_")
+		for _, bin := range binaries {
+			arch := attachTargetArch(bin.Target)
 			if opts.DryRun {
-				logf(opts.Log, "would build %s for %s\n", f, target)
+				logf(opts.Log, "would build %s for %s (%s)\n", f, bin.Target, bin.Name)
 				continue
 			}
-			extras, err := pkgbuild.DiscoverExtras(p.Path, p.Name)
+			extras, err := pkgbuild.DiscoverExtras(p.Path, bin.Name)
 			if err != nil {
 				return tag, fmt.Errorf("%s: %w", f, err)
 			}
 			path, err := pkgbuild.Build(f, pkgbuild.Input{
-				Name: p.Name, Version: version, Arch: arch,
-				BinaryPath: bin, OutDir: work,
+				Name: bin.Name, Version: version, Arch: arch,
+				BinaryPath: bin.Path, OutDir: work,
 				Maintainer: p.Package.Maintainer, Description: p.Package.Description,
 				License: p.Package.License, Homepage: p.Package.Homepage,
 				Extras: extras,
 			})
 			var skip *pkgbuild.SkipError
 			if errors.As(err, &skip) {
-				logf(opts.Log, "skipped %s for %s: %v\n", f, target, skip)
+				logf(opts.Log, "skipped %s for %s: %v\n", f, bin.Target, skip)
 				continue
 			}
 			if err != nil {
@@ -255,4 +229,120 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 		logf(opts.Log, "updated release notes for %s\n", tag)
 	}
 	return tag, nil
+}
+
+type attachBinary struct {
+	Target string // os_arch, matching release archive names
+	Name   string
+	Path   string
+}
+
+// projectBinaryNames lists the binary names produced by a project, covering
+// single-binary configs and multi-component workspaces.
+func projectBinaryNames(p config.Project) []string {
+	var names []string
+	seen := map[string]bool{}
+	add := func(n string) {
+		n = strings.TrimSpace(n)
+		if n != "" && !seen[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	for _, c := range p.Components {
+		for _, b := range c.Bins {
+			binName, _, _ := strings.Cut(b, "=")
+			add(binName)
+		}
+		if len(c.Bins) == 0 {
+			add(c.Name)
+		}
+	}
+	for _, b := range p.Build.Bins {
+		binName, _, _ := strings.Cut(b, "=")
+		add(binName)
+	}
+	if len(names) == 0 {
+		add(p.Name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func attachTargetArch(target string) string {
+	if _, arch, ok := strings.Cut(target, "_"); ok {
+		return arch
+	}
+	if _, arch, ok := strings.Cut(target, "/"); ok {
+		return arch
+	}
+	return target
+}
+
+// collectAttachBinaries maps published assets back to (target, binary name).
+// It supports bundled tarballs, per-binary tarballs and flat assets; real runs
+// extract tarballs to find the binaries, dry runs use the expected names.
+func collectAttachBinaries(p config.Project, existing []string, work string, dryRun bool) []attachBinary {
+	names := projectBinaryNames(p)
+	var out []attachBinary
+	seen := map[string]bool{}
+	add := func(target, name, path string) {
+		key := target + "|" + name
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, attachBinary{Target: target, Name: name, Path: path})
+	}
+	for _, a := range existing {
+		base := filepath.Base(a)
+		if strings.HasSuffix(base, ".tar.gz") {
+			stem := strings.TrimSuffix(base, ".tar.gz")
+			parts := strings.Split(stem, "_")
+			if len(parts) < 3 {
+				continue
+			}
+			target := parts[len(parts)-2] + "_" + parts[len(parts)-1]
+			if dryRun {
+				for _, n := range names {
+					add(target, n, "")
+				}
+				continue
+			}
+			extDir := filepath.Join(work, "extract", stem)
+			if _, err := os.Stat(extDir); err != nil {
+				if _, err := artifact.Extract(extDir, a); err != nil {
+					continue
+				}
+			}
+			for _, n := range names {
+				matches, _ := filepath.Glob(filepath.Join(extDir, "*", n))
+				if len(matches) == 0 {
+					matches, _ = filepath.Glob(filepath.Join(extDir, n))
+				}
+				if len(matches) > 0 {
+					add(target, n, matches[0])
+				}
+			}
+			continue
+		}
+		for _, target := range p.Build.Targets {
+			osName, arch, ok := strings.Cut(target, "/")
+			if !ok {
+				continue
+			}
+			for _, n := range names {
+				if base == fmt.Sprintf("%s-%s-%s", n, osName, arch) {
+					add(osName+"_"+arch, n, a)
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Target != out[j].Target {
+			return out[i].Target < out[j].Target
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }

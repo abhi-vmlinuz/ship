@@ -15,6 +15,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/fileutil"
 )
 
 // CheckResult is the cached result of one release lookup.
@@ -173,39 +174,12 @@ func LoadResult() (CheckResult, error) {
 
 // SaveResult atomically replaces the cached check result.
 func SaveResult(res CheckResult) error {
-	dir := config.StateDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
 		return err
 	}
 	b = append(b, '\n')
-	f, err := os.CreateTemp(dir, ".update-check-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Chmod(0o644); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, CachePath()); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return fileutil.WriteFile(CachePath(), b, 0o644)
 }
 
 // ShouldCheck reports whether an automatic background check is due.
