@@ -3,6 +3,7 @@ package doctor
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
@@ -93,5 +94,40 @@ func TestDoctorReportsMissingRustCrossLinker(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("missing rust target check: %+v", Checks())
+	}
+}
+
+func TestDoctorGuidesOnboardingWhenSigningKeyMissing(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, c := range Checks() {
+		if c.Check == "signing key" && c.Status == "missing" && strings.Contains(c.Detail, "ship onboard") {
+			return
+		}
+	}
+	t.Fatalf("missing signing key check did not mention ship onboard: %+v", Checks())
+}
+
+func TestDoctorRequiresGlabForGitLabProjectsNotGh(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	repo := t.TempDir()
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
+	if err := config.SaveProject(repo, config.Project{Name: "gl", Forge: "gitlab"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveRegistry([]string{repo}); err != nil {
+		t.Fatal(err)
+	}
+	checks := Checks()
+	if got := statusOf(checks, "glab"); got != "missing" {
+		t.Fatalf("glab = %q, want missing for a GitLab project: %+v", got, checks)
+	}
+	if got := statusOf(checks, "gh"); got == "missing" {
+		t.Fatalf("gh must not be required for a GitLab-only project: %+v", checks)
+	}
+	for _, want := range []string{"glab auth", "signing key"} {
+		if statusOf(checks, want) == "" {
+			t.Fatalf("missing %s check: %+v", want, checks)
+		}
 	}
 }

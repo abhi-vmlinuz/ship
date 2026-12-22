@@ -20,6 +20,13 @@ var (
 	minisignLegacyAlg = [2]byte{'E', 'd'}
 )
 
+// ValidateMinisignPublicKey checks that encoded is a supported Ed25519
+// minisign public key string.
+func ValidateMinisignPublicKey(encoded string) error {
+	_, _, err := parseMinisignPublicKey(encoded)
+	return err
+}
+
 // VerifyMinisignFile verifies file against a minisign signature without
 // shelling out to the minisign binary. publicKey is the base64 public key
 // string printed by minisign -G / stored in ship config. Both the signature

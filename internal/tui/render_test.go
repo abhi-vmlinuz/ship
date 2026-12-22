@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/onboard"
 	upd "github.com/abhi-vmlinuz/ship/internal/update"
 )
 
@@ -217,12 +218,16 @@ func TestAttachPackagesForm(t *testing.T) {
 	if m.Form == nil || m.Form.Action != "attach" {
 		t.Fatalf("expected attach form, got %+v", m.Form)
 	}
+	if out := plain(m.View()); !strings.Contains(out, "Notes file (optional)") {
+		t.Fatalf("attach form missing notes field:\n%s", out)
+	}
+	m.Form.Fields[fieldIndex(t, m.Form, "notes")].Value = "/tmp/release-notes.md"
 	m, effects := m.Update(key('R'))
 	if len(effects) != 1 {
 		t.Fatalf("effects = %+v", effects)
 	}
 	spec := effects[0].(StartJob).Spec
-	if spec.Kind != "attach" || spec.Tag != "v0.1.2" || spec.Formats != "tar.gz,deb,xbps" {
+	if spec.Kind != "attach" || spec.Tag != "v0.1.2" || spec.Formats != "tar.gz,deb,xbps" || spec.NotesFile != "/tmp/release-notes.md" {
 		t.Fatalf("spec = %+v", spec)
 	}
 }
@@ -467,6 +472,19 @@ func TestReleaseFormShowsTargetPicker(t *testing.T) {
 	m, _ = m.Update(KeyMsg{Type: KeyEnter})
 	out := plain(m.View())
 	for _, want := range []string{"SELECT BUILD TARGETS", "linux/amd64", "linux/arm64", "[x]"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestOnboardingScreenLayout(t *testing.T) {
+	m := sized(New(), 100, 26)
+	m.Screen = ScreenOnboard
+	m.Onboard = onboard.State{ConfigPath: "/home/u/.config/ship/config.toml", KeyPath: "/home/u/.config/ship/minisign.key", PublicKeyPath: "/home/u/.config/ship/minisign.pub", Detail: "no signing key configured"}
+	out := plain(m.View())
+	checkLines(t, out, 100, 26)
+	for _, want := range []string{"FIRST-RUN ONBOARDING", "Welcome to ship", "/home/u/.config/ship/minisign.key", "Press Enter to create the key pair", "no-op in both the TUI and the CLI", "[enter] create signing key"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}

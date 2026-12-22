@@ -9,6 +9,7 @@ _ship_projects() {
 _ship() {
   local -a commands
   commands=(
+    'onboard:create the signing key and global config (one-time)'
     'add:register a repository'
     'scan:discover repositories'
     'ls:list registered projects'
@@ -29,8 +30,10 @@ _ship() {
     return
   fi
   case $words[2] in
+    onboard)
+      _arguments '--json[json output]' ;;
     add)
-      _arguments '--name[project name]:name:' '--forge[forge]:forge:(github)' '1:path:_files -/' ;;
+      _arguments '--name[project name]:name:' '--forge[forge]:forge:(github gitlab)' '1:path:_files -/' ;;
     scan)
       _arguments '--add[register discovered repos]' '1:dir:_files -/' ;;
     ls|status|doctor)
@@ -40,7 +43,7 @@ _ship() {
     release)
       _arguments         '--bump[bump]:bump:(patch minor major)'         '--tag[tag]:tag:'         '--targets[targets]:targets:(linux/amd64 linux/arm64)'         '--draft[draft release]'         '--dry-run[dry run]'         '--yes[no prompts]'         '--notes-file[release notes]:file:_files'         '--resume[resume from journal]'         '--publish-only[publish only]'         '--no-commit[no commit]'         '1:project:_ship_projects' ;;
     attach)
-      _arguments '--tag[tag]:tag:($(git tag --list 2>/dev/null))' '--formats[formats]:formats:(deb rpm xbps)' '--dry-run[dry run]' '--yes[no prompts]' '1:project:_ship_projects' ;;
+      _arguments '--tag[tag]:tag:($(git tag --list 2>/dev/null))' '--formats[formats]:formats:(deb rpm xbps)' '--notes-file[release notes file]:file:_files' '--dry-run[dry run]' '--yes[no prompts]' '1:project:_ship_projects' ;;
     verify)
       _arguments '--tag[tag]:tag:($(git tag --list 2>/dev/null))' '1:project:_ship_projects' ;;
     update)

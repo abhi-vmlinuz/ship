@@ -1,15 +1,16 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/detect"
+	"github.com/abhi-vmlinuz/ship/internal/provider"
 	"github.com/abhi-vmlinuz/ship/internal/release"
 	"github.com/abhi-vmlinuz/ship/internal/ui"
 	"github.com/abhi-vmlinuz/ship/internal/version"
@@ -93,10 +94,16 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		if st.Name == "" {
 			st.Name = repo.Name
 		}
-		if out, err := exec.Command("gh", "release", "view", st.LatestTag, "--repo", repo.Owner+"/"+repo.Name).Output(); err == nil && len(out) > 0 {
-			st.Release = "yes"
-		} else if st.LatestTag != "-" {
-			st.Release = "no"
+		if st.Forge != "" && st.Forge != "?" && st.LatestTag != "-" {
+			if prov, err := provider.New(st.Forge); err == nil {
+				if exists, err := prov.ReleaseExists(context.Background(), st.Owner, st.Repo, st.LatestTag); err == nil {
+					if exists {
+						st.Release = "yes"
+					} else {
+						st.Release = "no"
+					}
+				}
+			}
 		}
 	}
 	if *asJSON {

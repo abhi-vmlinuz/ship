@@ -16,7 +16,7 @@ _ship_completions() {
         --lang)
             COMPREPLY=( $(compgen -W "go rust node python shell generic" -- "$cur") ); return 0 ;;
         --forge)
-            COMPREPLY=( $(compgen -W "github" -- "$cur") ); return 0 ;;
+            COMPREPLY=( $(compgen -W "github gitlab" -- "$cur") ); return 0 ;;
         --formats)
             COMPREPLY=( $(compgen -W "deb rpm xbps" -- "$cur") ); return 0 ;;
         --channel)
@@ -32,11 +32,12 @@ _ship_completions() {
 
     if [[ "$cur" == -* ]]; then
         case "$cmd" in
+            onboard) opts="--json" ;;
             add)     opts="--name --forge" ;;
             scan)    opts="--add" ;;
             ls|status|doctor|version) opts="--json" ;;
             release) opts="--bump --tag --targets --draft --dry-run --yes --notes-file --resume --publish-only --no-commit" ;;
-            attach)  opts="--tag --formats --dry-run --yes" ;;
+            attach)  opts="--tag --formats --notes-file --dry-run --yes" ;;
             verify)  opts="--tag" ;;
             update)  opts="--check --yes --channel --rollback --json" ;;
             log)     opts="-n --json" ;;
@@ -48,7 +49,7 @@ _ship_completions() {
     fi
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "add scan ls status doctor version release attach verify update log init completion help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "onboard add scan ls status doctor version release attach verify update log init completion help" -- "$cur") )
         return 0
     fi
 

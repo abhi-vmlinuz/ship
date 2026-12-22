@@ -268,8 +268,8 @@ Ordering rule: build and sign happen before the tag is pushed, so a failed build
 
 ## 15. Providers
 
-- `github`: `gh release view/create/upload`, auth via `gh auth status`.
-- `gitlab`: `glab release ...` (later).
+- `github`: `gh release view/create/edit/upload/download`, auth via `gh auth status`.
+- `gitlab`: `glab release view/create/upload/download`, auth via `glab auth status`; release notes edits use `glab release create --notes-file -` because glab has no `release edit`.
 - `local`: writes signed assets to `dist/` for testing and for tools that are not published.
 
 ## 16. Testing strategy

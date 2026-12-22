@@ -247,6 +247,8 @@ func (m Model) View() string {
 		return m.viewDoctor(w, h)
 	case ScreenHistory:
 		return m.viewHistory(w, h)
+	case ScreenOnboard:
+		return m.viewOnboard(w, h)
 	}
 	return m.viewDashboard(w, h)
 }
@@ -264,6 +266,8 @@ func (m Model) header(w int) string {
 		parts = append(parts, "doctor")
 	case ScreenHistory:
 		parts = append(parts, "history")
+	case ScreenOnboard:
+		parts = append(parts, "onboarding")
 	case ScreenLog:
 		parts = append(parts, "logs")
 	case ScreenHelp:
@@ -521,6 +525,12 @@ func (m Model) footer(w int) string {
 		hint = "[r] re-check | [esc] back"
 	case m.Screen == ScreenHistory:
 		hint = "[r] refresh | [esc] back"
+	case m.Screen == ScreenOnboard:
+		if m.OnboardBusy {
+			hint = "creating signing key..."
+		} else {
+			hint = "[enter] create signing key | [q] quit"
+		}
 	default:
 		if m.Job != nil && m.Job.Running {
 			hint = "[x] abort | "
@@ -1413,6 +1423,59 @@ func settingsCategorySubtitle(name string) string {
 	default:
 		return ""
 	}
+}
+
+func (m Model) viewOnboard(w, h int) string {
+	bodyH := h - 2
+	if bodyH < 8 {
+		bodyH = 8
+	}
+	keyPath := m.Onboard.KeyPath
+	if keyPath == "" {
+		keyPath = "~/.config/ship/minisign.key"
+	}
+	pubPath := m.Onboard.PublicKeyPath
+	if pubPath == "" {
+		pubPath = "~/.config/ship/minisign.pub"
+	}
+	cfgPath := m.Onboard.ConfigPath
+	if cfgPath == "" {
+		cfgPath = "~/.config/ship/config.toml"
+	}
+	rows := []string{
+		"",
+		m.paint(styleTitle, "  Welcome to ship"),
+		"",
+		m.paint(styleWhite, "  This machine has no ship signing key configured yet."),
+		m.paint(styleMuted, "  Onboarding creates one passwordless Ed25519 minisign key pair and writes the global config."),
+		"",
+		m.paint(styleCyan, "  Config:     ") + m.paint(styleWhite, cfgPath),
+		m.paint(styleCyan, "  Private key:") + m.paint(styleWhite, keyPath),
+		m.paint(styleCyan, "  Public key: ") + m.paint(styleWhite, pubPath),
+		"",
+	}
+	if m.Onboard.Detail != "" {
+		rows = append(rows, m.paint(styleYellow, "  "+truncate(m.Onboard.Detail, w-6)))
+		rows = append(rows, "")
+	}
+	if m.OnboardErr != "" {
+		rows = append(rows, m.paint(styleRed, "  Onboarding failed: "+truncate(firstLine(m.OnboardErr), w-24)))
+		rows = append(rows, m.paint(styleMuted, "  Fix the issue above, then press Enter to retry, or q to quit."))
+		rows = append(rows, "")
+	}
+	if m.OnboardBusy {
+		rows = append(rows, m.paint(styleYellow, "  Creating key pair with minisign..."))
+	} else {
+		rows = append(rows, m.paint(styleGreen, "  Press Enter to create the key pair."))
+		rows = append(rows, m.paint(styleMuted, "  Once created, onboarding is a no-op in both the TUI and the CLI."))
+	}
+	lines := []string{m.header(w)}
+	lines = append(lines, m.roundBox("FIRST-RUN ONBOARDING", rows, w, bodyH, styleActive, styleTitle, true)...)
+	lines = append(lines, m.footer(w))
+	if len(lines) > h {
+		lines = lines[:h]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m Model) viewSettings(w, h int) string {

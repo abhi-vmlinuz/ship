@@ -34,11 +34,12 @@ func RunJob(ctx context.Context, spec JobSpec, out chan<- Msg) {
 	case "attach":
 		var tag string
 		tag, err = release.Attach(ctx, release.AttachOptions{
-			Dir:     spec.Path,
-			Tag:     spec.Tag,
-			Formats: splitList(spec.Formats),
-			DryRun:  spec.DryRun,
-			Log:     w,
+			Dir:       spec.Path,
+			Tag:       spec.Tag,
+			Formats:   splitList(spec.Formats),
+			NotesFile: spec.NotesFile,
+			DryRun:    spec.DryRun,
+			Log:       w,
 		})
 		if err == nil && tag != "" {
 			out <- JobEventMsg{Kind: "log", Line: "attached packages to " + tag}

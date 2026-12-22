@@ -15,11 +15,17 @@ so a failed release resumes where it stopped instead of starting over.
 It is developer-side tooling only: installed tools update themselves.
 .SH COMMANDS
 .TP
+.B onboard [--json]
+One-time machine setup: generate a passwordless Ed25519 minisign key pair in
+the ship config directory and write the global config that points at it. It is
+idempotent and shared with the TUI: once configured, later attempts are
+no-ops and existing keys are never overwritten.
+.TP
 .B add [path]
 Register a repository. Detection writes
 .I ship.toml
 when absent and merges missing fields when present.
-Flags: \fB\-\-name\fR, \fB\-\-forge\fR.
+Flags: \fB\-\-name\fR, \fB\-\-forge\fR (github or gitlab).
 .TP
 .B scan [dir] [--add]
 Find git repositories under a directory; register them with \fB\-\-add\fR.
@@ -39,10 +45,12 @@ Run the release pipeline. Flags: \fB\-\-bump\fR patch|minor|major,
 \fB\-\-yes\fR, \fB\-\-notes-file\fR, \fB\-\-resume\fR,
 \fB\-\-publish-only\fR, \fB\-\-no-commit\fR.
 .TP
-.B attach [project] [--tag TAG] [--formats LIST]
+.B attach [project] [--tag TAG] [--formats LIST] [--notes-file FILE]
 Add package formats to an existing release: download its assets, build the
 new packages from the released tarballs, regenerate and re-sign
-checksums.txt over every asset, and upload what changed.
+checksums.txt over every asset, and upload what changed. With
+\fB\-\-notes\-file\fR, also replace the existing release description from that
+file after the upload (or edit only the notes when no new format is requested).
 .TP
 .B verify [project] [--tag TAG]
 Download a published release and verify its minisign signature and checksums.
@@ -86,7 +94,12 @@ Print usage.
 .TP
 .I ~/.config/ship/config.toml
 Global configuration: signing key, public key, default targets, concurrency,
-and update preferences (automatic checks, interval, channel).
+and update preferences (automatic checks, interval, channel). Created by
+.B ship onboard
+together with
+.I ~/.config/ship/minisign.key
+and
+.I ~/.config/ship/minisign.pub.
 .TP
 .I ~/.config/ship/projects.toml
 Registry of managed repositories.
@@ -101,4 +114,5 @@ Release journals, build assets and history.
 .SH SEE ALSO
 .BR git (1),
 .BR gh (1),
+.BR glab (1),
 .BR minisign (1)

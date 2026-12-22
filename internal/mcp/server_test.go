@@ -152,7 +152,7 @@ func TestServeLifecycle(t *testing.T) {
 			t.Errorf("%s: inputSchema type = %v, want object", tl.Name, tl.InputSchema["type"])
 		}
 	}
-	for _, want := range []string{"ship_list_projects", "ship_project_status", "ship_doctor", "ship_version", "ship_release", "ship_verify"} {
+	for _, want := range []string{"ship_list_projects", "ship_project_status", "ship_doctor", "ship_version", "ship_release", "ship_verify", "ship_attach"} {
 		if !got[want] {
 			t.Errorf("tools/list missing %s", want)
 		}
@@ -676,5 +676,89 @@ func TestUpdateToolsAndConfig(t *testing.T) {
 	}
 	if text, isErr := toolText(t, resps[4]); !isErr || !strings.Contains(text, "unknown update check interval") {
 		t.Fatalf("invalid interval = %q isError=%v", text, isErr)
+	}
+}
+
+func TestOnboardToolSharedAndIdempotent(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	bin := t.TempDir()
+	script := `#!/bin/sh
+pub=""
+key=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-p" ]; then pub="$a"; fi
+  if [ "$prev" = "-s" ]; then key="$a"; fi
+  prev="$a"
+done
+printf 'stub-secret\n' > "$key"
+printf 'untrusted comment: minisign public key STUB\nRWSfUDYXItakmrwrk70dj0/vFBkzwKtaMFDa37nh4tzMJBeRkQAMxKM8\n' > "$pub"
+`
+	if err := os.WriteFile(filepath.Join(bin, "minisign"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	resps := serveInput(t,
+		requestLine(1, "tools/call", callParams("ship_onboard", map[string]any{"action": "status"})),
+		requestLine(2, "tools/call", callParams("ship_onboard", map[string]any{"action": "run"})),
+		requestLine(3, "tools/call", callParams("ship_onboard", map[string]any{"action": "run"})),
+	)
+	text, isErr := toolText(t, resps[0])
+	if isErr || !strings.Contains(text, "done: false") || !strings.Contains(text, "minisign.key") {
+		t.Fatalf("status = %q isError=%v", text, isErr)
+	}
+	text, isErr = toolText(t, resps[1])
+	if isErr || !strings.Contains(text, "onboarded ship") {
+		t.Fatalf("first run = %q isError=%v", text, isErr)
+	}
+	text, isErr = toolText(t, resps[2])
+	if isErr || !strings.Contains(text, "already onboarded") {
+		t.Fatalf("second run = %q isError=%v", text, isErr)
+	}
+}
+
+func TestAttachToolEditsNotes(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dist := t.TempDir()
+	t.Setenv("SHIP_LOCAL_DIR", dist)
+	repo := t.TempDir()
+	if err := config.SaveProject(repo, config.Project{Name: "demo", Forge: "local", Owner: "o", Repo: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dist, "v0.1.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	notesFile := filepath.Join(t.TempDir(), "notes.md")
+	notes := "## New description\n"
+	if err := os.WriteFile(notesFile, []byte(notes), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resps := serveInput(t,
+		requestLine(1, "tools/call", callParams("ship_attach", map[string]any{"project": repo, "tag": "v0.1.0", "notes_file": notesFile})),
+	)
+	text, isErr := toolText(t, resps[0])
+	if isErr || !strings.Contains(text, "would edit release notes") {
+		t.Fatalf("dry run = %q isError=%v", text, isErr)
+	}
+	if _, err := os.Stat(filepath.Join(dist, ".notes", "v0.1.0.md")); !os.IsNotExist(err) {
+		t.Fatal("dry run wrote release notes")
+	}
+	resps = serveInput(t,
+		requestLine(1, "tools/call", callParams("ship_attach", map[string]any{"project": repo, "tag": "v0.1.0", "notes_file": notesFile, "dry_run": false})),
+		requestLine(2, "tools/call", callParams("ship_attach", map[string]any{"project": repo, "tag": "v0.1.0", "notes_file": notesFile, "dry_run": false, "confirm": true})),
+	)
+	text, isErr = toolText(t, resps[0])
+	if isErr || !strings.Contains(text, "confirm is required") {
+		t.Fatalf("unconfirmed = %q isError=%v", text, isErr)
+	}
+	text, isErr = toolText(t, resps[1])
+	if isErr || !strings.Contains(text, "updated release notes") {
+		t.Fatalf("attach notes = %q isError=%v", text, isErr)
+	}
+	if b, err := os.ReadFile(filepath.Join(dist, ".notes", "v0.1.0.md")); err != nil || string(b) != notes {
+		t.Fatalf("notes file = %q err=%v", b, err)
 	}
 }

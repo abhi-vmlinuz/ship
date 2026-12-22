@@ -146,8 +146,11 @@ func TestZshCompletionIsContextAware(t *testing.T) {
 
 func TestCompletionsIncludeUpdate(t *testing.T) {
 	for _, shellName := range []string{"bash", "zsh", "fish"} {
-		if s := completionScript(t, shellName); !strings.Contains(s, "update") {
-			t.Fatalf("%s completion is missing update", shellName)
+		s := completionScript(t, shellName)
+		for _, want := range []string{"update", "onboard"} {
+			if !strings.Contains(s, want) {
+				t.Fatalf("%s completion is missing %s", shellName, want)
+			}
 		}
 	}
 }

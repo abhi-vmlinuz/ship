@@ -12,6 +12,7 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
 	"github.com/abhi-vmlinuz/ship/internal/history"
+	"github.com/abhi-vmlinuz/ship/internal/onboard"
 	"github.com/abhi-vmlinuz/ship/internal/release"
 	upd "github.com/abhi-vmlinuz/ship/internal/update"
 )
@@ -25,6 +26,7 @@ const (
 	ScreenSettings
 	ScreenDoctor
 	ScreenHistory
+	ScreenOnboard
 )
 
 type KeyType int
@@ -87,7 +89,14 @@ type SettingsMsg struct {
 	Path            string
 	DetectedLicense string
 	UpdateInfo      upd.CheckResult
+	Onboard         onboard.State
 	Err             error
+}
+
+// OnboardMsg delivers the result of the one-time onboarding operation.
+type OnboardMsg struct {
+	Result onboard.Result
+	Err    error
 }
 
 // UpdateCheckMsg delivers the result of a manual or automatic update check.
@@ -148,6 +157,9 @@ type Refresh struct{}
 
 // RefreshDoctor re-runs the environment checks.
 type RefreshDoctor struct{}
+
+// RunOnboard creates the machine-wide signing key and global config once.
+type RunOnboard struct{}
 
 // CheckUpdate looks up the newest release for the configured channel.
 type CheckUpdate struct{}
@@ -790,6 +802,7 @@ func newAttachForm(row ProjectRow, formats []string) *Form {
 		Fields: []Field{
 			{Key: "tag", Label: "Existing tag", Kind: "text", Value: tag},
 			{Key: "formats", Label: "Formats (deb,rpm,xbps)", Kind: "text", Value: strings.Join(formats, ",")},
+			{Key: "notes", Label: "Notes file (optional)", Kind: "file"},
 			{Key: "dry-run", Label: "Dry run", Kind: "toggle"},
 		},
 	}
@@ -802,7 +815,7 @@ func newAddProjectForm() *Form {
 		Fields: []Field{
 			{Key: "path", Label: "Repo path", Kind: "text", Value: "."},
 			{Key: "name", Label: "Name override", Kind: "text"},
-			{Key: "forge", Label: "Forge override", Kind: "choice", Value: "", Options: []string{"", "github"}},
+			{Key: "forge", Label: "Forge override", Kind: "choice", Value: "", Options: []string{"", "github", "gitlab"}},
 		},
 	}
 }
@@ -1053,6 +1066,7 @@ type Settings struct {
 	Project         *config.Project
 	Path            string
 	UpdateInfo      upd.CheckResult
+	Onboard         onboard.State
 	Fields          []Field
 }
 
@@ -1096,6 +1110,10 @@ func (s *Settings) rebuild() {
 		// Signing
 		{Key: "global.sign.key", Category: "Signing", Label: "Minisign Private Key", Desc: "Path to the secret key used to sign checksums.txt", Kind: "text", Value: s.Global.Sign.Key},
 		{Key: "global.sign.public_key", Category: "Signing", Label: "Minisign Public Key", Desc: "Public key string embedded in verification checks", Kind: "text", Value: s.Global.Sign.PublicKey},
+		{Key: "onboard.status", Category: "Signing", Label: "Onboarding", Desc: "Machine-wide key setup is one-time and shared by CLI and TUI", Kind: "readonly", Value: onboardLabel(s.Onboard)},
+	}
+	if !s.Onboard.Done {
+		s.Fields = append(s.Fields, Field{Key: "op.onboard", Category: "Signing", Label: "Run Onboarding", Desc: "Generate the one-time minisign key pair and global config (ship onboard)", Kind: "action", Value: "Run"})
 	}
 	if s.Project != nil {
 		p := s.Project
@@ -1134,8 +1152,18 @@ func (s *Settings) rebuild() {
 	)
 	// Doctor
 	s.Fields = append(s.Fields,
-		Field{Key: "op.doctor", Category: "Doctor", Label: "Run Environment Checks", Desc: "Inspect Go, Rust, gh auth, minisign, git, and keys (ship doctor)", Kind: "action", Value: "Open"},
+		Field{Key: "op.doctor", Category: "Doctor", Label: "Run Environment Checks", Desc: "Inspect Go, Rust, gh/glab auth, minisign, git, and keys (ship doctor)", Kind: "action", Value: "Open"},
 	)
+}
+
+func onboardLabel(st onboard.State) string {
+	if st.Done {
+		return "complete (one-time setup already done)"
+	}
+	if st.Detail != "" {
+		return "needed: " + st.Detail
+	}
+	return "needed"
 }
 
 func componentsLabel(comps []config.Component) string {
@@ -1292,6 +1320,9 @@ type Model struct {
 	ThemePrev    int
 	AnimFrame    int
 	UpdateInfo   upd.CheckResult
+	Onboard      onboard.State
+	OnboardBusy  bool
+	OnboardErr   string
 	Quit         bool
 }
 
@@ -1395,6 +1426,26 @@ func (m Model) Update(msg Msg) (Model, []Effect) {
 	case DoctorMsg:
 		m.Doctor = msg.Checks
 		return m, nil
+	case OnboardMsg:
+		m.OnboardBusy = false
+		if msg.Err != nil {
+			m.OnboardErr = msg.Err.Error()
+			m.Status = "onboarding failed: " + firstLine(msg.Err.Error())
+			return m, nil
+		}
+		m.Onboard = msg.Result.State
+		m.OnboardErr = ""
+		m.Status = msg.Result.Message
+		m.Screen = ScreenDashboard
+		if m.Settings != nil {
+			m.Settings.Onboard = msg.Result.State
+			m.Settings.rebuild()
+		}
+		m.appendLog(msg.Result.Message)
+		if msg.Result.Created {
+			return m, []Effect{Refresh{}}
+		}
+		return m, nil
 	case UpdateCheckMsg:
 		res := msg.Result
 		if msg.Err != nil && res.Error == "" {
@@ -1423,6 +1474,7 @@ func (m Model) Update(msg Msg) (Model, []Effect) {
 		m.Settings = NewSettings(msg.Global, msg.Project, msg.Path)
 		m.Settings.DetectedLicense = msg.DetectedLicense
 		m.Settings.UpdateInfo = msg.UpdateInfo
+		m.Settings.Onboard = msg.Onboard
 		m.Settings.rebuild()
 		m.Screen = ScreenSettings
 		return m, nil
@@ -1526,6 +1578,24 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 			m.Screen = ScreenDashboard
 		case k.Type == KeyRune && k.Rune == 'r':
 			return m, []Effect{OpenHistory{}}
+		case k.Type == KeyRune && k.Rune == 'q':
+			m.Quit = true
+		}
+		return m, nil
+	case ScreenOnboard:
+		switch {
+		case k.Type == KeyEnter || (k.Type == KeyRune && (k.Rune == 'r' || k.Rune == 'R')):
+			if m.OnboardBusy {
+				return m, nil
+			}
+			if m.Onboard.Done {
+				m.Screen = ScreenDashboard
+				return m, nil
+			}
+			m.OnboardBusy = true
+			m.OnboardErr = ""
+			m.Status = "creating signing key and global config..."
+			return m, []Effect{RunOnboard{}}
 		case k.Type == KeyRune && k.Rune == 'q':
 			m.Quit = true
 		}
@@ -1837,6 +1907,8 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 					spec.Tag = strings.TrimSpace(fl.Value)
 				case "formats":
 					spec.Formats = strings.TrimSpace(fl.Value)
+				case "notes":
+					spec.NotesFile = strings.TrimSpace(fl.Value)
 				case "dry-run":
 					spec.DryRun = fl.Bool
 				}
@@ -2198,6 +2270,14 @@ func (m Model) runSettingsAction(key string) (Model, []Effect) {
 	case "op.update_check":
 		m.Status = "checking for ship updates..."
 		return m, []Effect{CheckUpdate{}}
+	case "op.onboard":
+		if m.Onboard.Done {
+			m.Status = "already onboarded"
+			return m, nil
+		}
+		m.OnboardBusy = true
+		m.Status = "creating signing key and global config..."
+		return m, []Effect{RunOnboard{}}
 	}
 	return m, nil
 }

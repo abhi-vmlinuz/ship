@@ -2,7 +2,7 @@
 
 complete -c ship -f
 
-set -l ship_commands add scan ls status doctor version release attach verify update log init completion help
+set -l ship_commands onboard add scan ls status doctor version release attach verify update log init completion help
 complete -c ship -n "not __fish_seen_subcommand_from $ship_commands" -a "$ship_commands"
 
 function __ship_projects
@@ -20,8 +20,10 @@ complete -c ship -n "__fish_seen_subcommand_from add scan" -F
 complete -c ship -n "__fish_seen_subcommand_from version" -a "show set"
 complete -c ship -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
 
+complete -c ship -n "__fish_seen_subcommand_from onboard" -l json -d "JSON output"
+
 complete -c ship -n "__fish_seen_subcommand_from add" -l name -d "Project name" -r
-complete -c ship -n "__fish_seen_subcommand_from add" -l forge -d "Forge" -x -a "github"
+complete -c ship -n "__fish_seen_subcommand_from add" -l forge -d "Forge" -x -a "github gitlab"
 
 complete -c ship -n "__fish_seen_subcommand_from scan" -l add -d "Register discovered repos"
 
@@ -42,6 +44,7 @@ complete -c ship -n "__fish_seen_subcommand_from release" -l no-commit -d "Do no
 
 complete -c ship -n "__fish_seen_subcommand_from attach" -l tag -d "Release tag" -x -a "(git tag --list 2>/dev/null)"
 complete -c ship -n "__fish_seen_subcommand_from attach" -l formats -d "Package formats" -x -a "deb rpm xbps"
+complete -c ship -n "__fish_seen_subcommand_from attach" -l notes-file -d "Release notes file (edits the description)" -r -F
 complete -c ship -n "__fish_seen_subcommand_from attach" -l dry-run -d "Print what would happen"
 complete -c ship -n "__fish_seen_subcommand_from attach" -l yes -d "No prompts"
 

@@ -22,6 +22,7 @@ type Provider interface {
 	AuthStatus(ctx context.Context) error
 	ReleaseExists(ctx context.Context, owner, repo, tag string) (bool, error)
 	CreateRelease(ctx context.Context, r Release) error
+	EditRelease(ctx context.Context, owner, repo, tag, notes string) error
 	UploadAsset(ctx context.Context, owner, repo, tag, path string) error
 	ListAssets(ctx context.Context, owner, repo, tag string) ([]string, error)
 	DownloadAsset(ctx context.Context, owner, repo, tag, name, destDir string) error

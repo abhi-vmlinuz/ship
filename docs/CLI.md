@@ -3,6 +3,10 @@
 Developer-side release engine: detect a repo, build, sign and publish releases.
 Installed tools update themselves; `ship` never installs or updates them.
 
+Forge providers are selected by the project's `forge` field: `github` uses
+`gh`, `gitlab` uses `glab`, and `local` writes assets under `SHIP_LOCAL_DIR`
+(or `dist/`) for testing. GitLab group/subgroup namespaces are supported.
+
 ## Conventions
 
 - Flags can appear before or after the project argument: `ship release ./repo --dry-run` works.
@@ -13,6 +17,7 @@ Installed tools update themselves; `ship` never installs or updates them.
 ## Quick start
 
 ```sh
+ship onboard                        # one-time signing key + global config
 ship add ~/projects/tquery        # detect and register
 ship status tquery                # what was detected
 ship release tquery --dry-run     # the plan, nothing changed
@@ -21,6 +26,30 @@ ship verify tquery                # re-download and check signature + checksums
 ```
 
 ## Commands
+
+### ship onboard
+
+```
+ship onboard [--json]
+```
+
+One-time machine onboarding. On a fresh machine with `minisign` on `PATH` it
+creates a passwordless Ed25519 minisign key pair at
+`~/.config/ship/minisign.key` and `~/.config/ship/minisign.pub`, then writes
+`~/.config/ship/config.toml` with the signing key path, public key and default
+build/update settings. `ship setup` is an alias.
+
+The operation is idempotent and shared by every surface. Once onboarding has
+completed, running it again from the CLI, TUI or MCP returns
+`already onboarded` and changes nothing. If the TUI onboarded first, the CLI is
+a no-op; if the CLI onboarded first, the TUI opens straight to the dashboard.
+A lock and re-check prevent concurrent attempts from creating two keys. It
+never overwrites an existing key file or partially configured `[sign]` values.
+
+```sh
+ship onboard
+ship onboard --json
+```
 
 ### ship add
 
@@ -154,7 +183,7 @@ ship log tquery                      # what happened last time
 ### ship attach
 
 ```
-ship attach [project] [--tag TAG] [--formats LIST] [--dry-run] [--yes]
+ship attach [project] [--tag TAG] [--formats LIST] [--notes-file FILE] [--dry-run] [--yes]
 ```
 
 Adds package formats to a release that already exists, without a new tag.
@@ -164,8 +193,15 @@ source. The existing assets are downloaded, the new packages are built, then
 re-signed before the upload. Requested formats default to the project's
 `[package].formats`; the tag defaults to the latest release journal.
 
+`--notes-file FILE` optionally replaces the existing release description after
+the new assets are uploaded (or edits it alone when no new package format is
+requested). Without the flag the release notes are left untouched. A missing
+notes file fails before downloading or building anything.
+
 ```sh
 ship attach tquery --formats deb,rpm
+ship attach tquery --tag v0.1.4 --formats xbps --notes-file RELEASE_NOTES.md
+ship attach tquery --tag v0.1.4 --notes-file RELEASE_NOTES.md   # notes-only edit
 ship attach --tag v0.1.4 --formats xbps --dry-run
 ```
 
@@ -225,10 +261,12 @@ ship log -n 3 --json
 ship doctor [--json]
 ```
 
-Prints the OS first, then checks toolchains (`git`, `gh`, `minisign` required;
+Prints the OS first, then checks toolchains (`git` and `minisign` required;
+`gh` required for GitHub projects, `glab` for GitLab projects;
 `go`, `cargo`, `rpmbuild`, `dpkg-deb`, `xbps-create` reported as warnings
 unless a registered project needs them - a project requesting the rpm format
-makes a missing `rpmbuild` a failure), the signing key, forge
+makes a missing `rpmbuild` a failure), the signing key (missing keys suggest
+`ship onboard`), forge
 authentication, and every registered project. For Rust projects it validates
 each configured target, including the rustup target and cross linker needed
 for arm64. Exits `1` when something required is missing.
@@ -271,7 +309,9 @@ the dashboard refreshes every few seconds.
 | settings | `j`/`k` move, `enter` edit/toggle, `w` save, `esc` close |
 | doctor | `r` re-check, `esc` back |
 
-The release options form covers every `ship release` flag: bump, tag,
+The attach form takes the existing tag, package formats and an optional notes
+file; when notes are supplied the existing release description is replaced
+after the new assets are uploaded. The release options form covers every `ship release` flag: bump, tag,
 prerelease id, stable graduation, targets, asset mode, draft, dry-run, resume,
 publish-only, retag, no-commit and a notes file. Targets and package formats
 open multi-select pickers whose choices are passed as `--targets` and
@@ -284,7 +324,10 @@ project.
 The dashboard tracks each pipeline step, the build target matrix, produced
 artifacts, context info, the live log and the release notes preview for the
 selected project - seeded from its newest journal when idle, live during a
-release.
+release. On a machine without a signing key, the TUI opens a first-run
+onboarding screen that creates the same key pair and config as
+`ship onboard`. Once complete, the screen is not shown again and the Settings
+Signing category shows onboarding as complete without a repeat action.
 
 ```sh
 ship tui
@@ -300,8 +343,8 @@ Runs a Model Context Protocol server on stdio (newline-delimited JSON-RPC 2.0),
 for AI assistants that want to drive ship. Tools: `ship_list_projects`,
 `ship_project_status`, `ship_doctor`, `ship_version`, `ship_release`,
 `ship_verify`, `ship_add_project`, `ship_init_project`, `ship_release_log`,
-`ship_journal`, `ship_notes`, `ship_update_status`, `ship_update` and
-`ship_config`. `ship_release` is a dry run by
+`ship_journal`, `ship_notes`, `ship_attach`, `ship_update_status`, `ship_update`,
+`ship_onboard` and `ship_config`. `ship_release` is a dry run by
 default; it only releases when called with `dry_run=false` and
 `confirm=true`. It accepts `pre` and `stable` to override or graduate the
 project's prerelease channel, and `retag=true` to force-move an existing tag

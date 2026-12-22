@@ -11,11 +11,12 @@ import (
 )
 
 func runAttach(args []string, stdout, stderr io.Writer) int {
-	args = flagsFirst(args, "--tag", "--formats")
+	args = flagsFirst(args, "--tag", "--formats", "--notes-file")
 	fsx := flag.NewFlagSet("attach", flag.ContinueOnError)
 	fsx.SetOutput(stderr)
 	tagFlag := fsx.String("tag", "", "release tag (default: latest journal tag)")
 	formatsFlag := fsx.String("formats", "", "comma-separated package formats (deb,rpm,xbps)")
+	notesFile := fsx.String("notes-file", "", "release notes file to edit the existing release description")
 	dryRun := fsx.Bool("dry-run", false, "print what would happen")
 	yes := fsx.Bool("yes", false, "no prompts")
 	if err := fsx.Parse(args); err != nil {
@@ -30,7 +31,7 @@ func runAttach(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ship: %v\n", err)
 		return 1
 	}
-	opts := release.AttachOptions{Dir: dir, Tag: *tagFlag, Formats: splitComma(*formatsFlag), DryRun: *dryRun, Log: stderr}
+	opts := release.AttachOptions{Dir: dir, Tag: *tagFlag, Formats: splitComma(*formatsFlag), NotesFile: *notesFile, DryRun: *dryRun, Log: stderr}
 	if !*yes && !*dryRun && stdinIsTerminal() {
 		opts.Confirm = func(prompt string) bool { return confirm(os.Stdin, stderr, prompt) }
 	}

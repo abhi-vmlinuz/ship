@@ -19,12 +19,13 @@ import (
 
 // AttachOptions configures Attach.
 type AttachOptions struct {
-	Dir     string
-	Tag     string
-	Formats []string
-	DryRun  bool
-	Confirm func(string) bool
-	Log     io.Writer
+	Dir       string
+	Tag       string
+	Formats   []string
+	NotesFile string
+	DryRun    bool
+	Confirm   func(string) bool
+	Log       io.Writer
 }
 
 // Attach builds additional package formats for an already published release,
@@ -83,8 +84,33 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 		}
 		wanted = append(wanted, f)
 	}
-	if len(wanted) == 0 {
+	var notes string
+	hasNotes := opts.NotesFile != ""
+	if hasNotes {
+		b, err := os.ReadFile(opts.NotesFile)
+		if err != nil {
+			return tag, fmt.Errorf("notes file: %w", err)
+		}
+		notes = string(b)
+	}
+	if len(wanted) == 0 && !hasNotes {
 		return tag, fmt.Errorf("no package formats requested")
+	}
+	if len(wanted) == 0 {
+		if opts.Confirm != nil {
+			if !opts.Confirm(fmt.Sprintf("edit release notes for %s? [y/N] ", tag)) {
+				return tag, fmt.Errorf("aborted")
+			}
+		}
+		if opts.DryRun {
+			logf(opts.Log, "would edit release notes for %s from %s\n", tag, opts.NotesFile)
+			return tag, nil
+		}
+		if err := prov.EditRelease(ctx, p.Owner, p.Repo, tag, notes); err != nil {
+			return tag, err
+		}
+		logf(opts.Log, "updated release notes for %s\n", tag)
+		return tag, nil
 	}
 
 	work := filepath.Join(config.StateDir(), p.Name, tag+"-attach")
@@ -186,6 +212,9 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 		}
 	}
 	if opts.DryRun {
+		if hasNotes {
+			logf(opts.Log, "would edit release notes for %s from %s\n", tag, opts.NotesFile)
+		}
 		return tag, nil
 	}
 
@@ -218,6 +247,12 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 			return tag, err
 		}
 		logf(opts.Log, "uploaded %s\n", filepath.Base(a))
+	}
+	if hasNotes {
+		if err := prov.EditRelease(ctx, p.Owner, p.Repo, tag, notes); err != nil {
+			return tag, err
+		}
+		logf(opts.Log, "updated release notes for %s\n", tag)
 	}
 	return tag, nil
 }

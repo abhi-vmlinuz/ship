@@ -6,13 +6,14 @@
 
 <p align="center">Signed releases for your own projects, from your own machine.</p>
 
-`ship` turns a git repo into a signed GitHub release: it detects the project,
+`ship` turns a git repo into a signed GitHub or GitLab release: it detects the project,
 bumps versions, cross-builds the target matrix, packages tarballs, writes
 checksums, signs them with minisign, tags, pushes and publishes. Every step is
 journaled, so a failed release resumes where it stopped instead of starting over.
 
 Built for a fleet of small CLI tools in Go and Rust. GitHub Actions is optional;
-the machine you build on is enough.
+the machine you build on is enough. GitHub (via `gh`) and GitLab (via `glab`)
+are first-class providers, plus a local directory provider for testing.
 
 ![ship dashboard](assets/screenshots/dashboard.png)
 
@@ -40,6 +41,7 @@ source <(ship completion bash)   # or zsh / fish
 ## Usage
 
 ```sh
+ship onboard                    # create the one-time signing key + global config
 ship add ~/projects/tquery     # detect + register a repo
 ship scan ~/projects --add     # discover and register everything
 ship ls                        # fleet overview

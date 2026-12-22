@@ -30,7 +30,7 @@ func ParseRemote(url string) (forge, owner, repo string, err error) {
 	if host == "" || len(parts) < 2 {
 		return "", "", "", fmt.Errorf("cannot parse remote %q", url)
 	}
-	owner, repo = parts[len(parts)-2], parts[len(parts)-1]
+	owner, repo = strings.Join(parts[:len(parts)-1], "/"), parts[len(parts)-1]
 	switch {
 	case strings.Contains(host, "github"):
 		forge = "github"

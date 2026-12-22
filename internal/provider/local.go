@@ -41,6 +41,14 @@ func (l localProvider) CreateRelease(_ context.Context, r Release) error {
 	return os.MkdirAll(l.releaseDir(r.Tag), 0o755)
 }
 
+func (l localProvider) EditRelease(_ context.Context, _, _, tag, notes string) error {
+	dir := filepath.Join(l.dir(), ".notes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, filepath.Base(tag)+".md"), []byte(notes), 0o644)
+}
+
 func (l localProvider) UploadAsset(_ context.Context, _, _, tag, path string) error {
 	return copyFile(path, filepath.Join(l.releaseDir(tag), filepath.Base(path)))
 }

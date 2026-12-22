@@ -7,6 +7,7 @@ func TestParseRemote(t *testing.T) {
 		{"git@github.com:abhi-vmlinuz/tquery.git", "github", "abhi-vmlinuz", "tquery"},
 		{"https://github.com/abhi-vmlinuz/ports.git", "github", "abhi-vmlinuz", "ports"},
 		{"https://gitlab.com/u/p.git", "gitlab", "u", "p"},
+		{"git@gitlab.com:group/subgroup/p.git", "gitlab", "group/subgroup", "p"},
 	}
 	for _, c := range cases {
 		f, o, r, err := ParseRemote(c.in)

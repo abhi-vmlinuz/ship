@@ -18,6 +18,7 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
 	"github.com/abhi-vmlinuz/ship/internal/history"
 	"github.com/abhi-vmlinuz/ship/internal/notes"
+	"github.com/abhi-vmlinuz/ship/internal/onboard"
 	"github.com/abhi-vmlinuz/ship/internal/pipeline"
 	"github.com/abhi-vmlinuz/ship/internal/project"
 	"github.com/abhi-vmlinuz/ship/internal/release"
@@ -55,7 +56,7 @@ var toolRegistry = []tool{
 	},
 	{
 		name:        "ship_doctor",
-		description: "Check the environment: required tools (git, gh, minisign), signing key, gh auth and every registered project. Read-only.",
+		description: "Check the environment: required tools (git, minisign, gh or glab for the forges in use), signing key, forge auth and every registered project. Read-only.",
 		schema:      objectSchema(nil),
 		readOnly:    true,
 		run:         runDoctor,
@@ -472,7 +473,7 @@ var extendedTools = []tool{
 		schema: objectSchema(map[string]any{
 			"path":  strProp("repository path; defaults to the current directory"),
 			"name":  strProp("project name override"),
-			"forge": strProp("forge override, e.g. github"),
+			"forge": strProp("forge override, e.g. github or gitlab"),
 		}),
 		run: runAddProject,
 	},
@@ -529,6 +530,20 @@ var extendedTools = []tool{
 		run:         runUpdate,
 	},
 	{
+		name:        "ship_attach",
+		description: "Add package formats to an existing release (built from the published tarballs), regenerate and re-sign checksums, and optionally replace the release description from notes_file. Defaults to a dry run; a real attach requires dry_run=false and confirm=true. With notes_file and no new package formats it only edits the release notes.",
+		schema: objectSchema(map[string]any{
+			"project":    strProp("registered project name or path; defaults to the current directory"),
+			"tag":        strProp("existing release tag; defaults to the latest journal tag"),
+			"formats":    strProp("comma-separated package formats to add (deb,rpm,xbps); defaults to project [package].formats"),
+			"notes_file": strProp("optional path to a release notes file; replaces the existing release description"),
+			"dry_run":    boolProp("run without changing anything; defaults to true"),
+			"confirm":    boolProp("must be true, together with dry_run=false, to perform a real attach"),
+		}),
+		destructive: true,
+		run:         runAttach,
+	},
+	{
 		name:        "ship_config",
 		description: "Read or change the global ship configuration (targets, concurrency, signing key, public key). action=get returns it; action=set needs key and value and rewrites ~/.config/ship/config.toml.",
 		schema: objectSchema(map[string]any{
@@ -537,6 +552,14 @@ var extendedTools = []tool{
 			"value":  strProp("new value when setting"),
 		}),
 		run: configTool,
+	},
+	{
+		name:        "ship_onboard",
+		description: "Inspect or run one-time machine onboarding: create a passwordless Ed25519 minisign key pair and write the global ship config. action=status (default) is read-only. action=run is idempotent and refuses to overwrite existing keys or partially configured signing settings; once onboarded from any surface (CLI, TUI, MCP), later runs are no-ops.",
+		schema: objectSchema(map[string]any{
+			"action": map[string]any{"type": "string", "enum": []string{"status", "run"}, "description": "status (default) or run"},
+		}),
+		run: runOnboard,
 	},
 }
 
@@ -855,4 +878,83 @@ func runUpdate(ctx context.Context, raw json.RawMessage) (string, error) {
 	default:
 		return "", fmt.Errorf("unknown update action %q (check, install or rollback)", a.Action)
 	}
+}
+
+func runOnboard(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Action string `json:"action"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	if a.Action == "" || a.Action == "status" {
+		st, err := onboard.Inspect()
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("done: %v\ndetail: %s\nconfig: %s\nkey: %s\npublic key file: %s\npublic key: %s\n",
+			st.Done, st.Detail, st.ConfigPath, st.KeyPath, st.PublicKeyPath, st.PublicKey), nil
+	}
+	if a.Action != "run" {
+		return "", fmt.Errorf("unknown onboarding action %q (status or run)", a.Action)
+	}
+	res, err := onboard.Run(ctx)
+	if err != nil {
+		return "", err
+	}
+	return res.Message, nil
+}
+
+func runAttach(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Project   string `json:"project"`
+		Tag       string `json:"tag"`
+		Formats   string `json:"formats"`
+		NotesFile string `json:"notes_file"`
+		DryRun    *bool  `json:"dry_run"`
+		Confirm   bool   `json:"confirm"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	dir, err := resolveProject(a.Project)
+	if err != nil {
+		return "", err
+	}
+	dry := true
+	note := ""
+	if a.DryRun != nil && !*a.DryRun {
+		if a.Confirm {
+			dry = false
+		} else {
+			note = "confirm is required for a real attach; running a dry run instead"
+		}
+	}
+	var log bytes.Buffer
+	opts := release.AttachOptions{
+		Dir:       dir,
+		Tag:       a.Tag,
+		Formats:   splitCSV(a.Formats),
+		NotesFile: a.NotesFile,
+		DryRun:    dry,
+		Log:       &log,
+	}
+	if !dry {
+		opts.Confirm = func(string) bool { return true }
+	}
+	tag, err := release.Attach(ctx, opts)
+	if err != nil {
+		return "", withLog(err, &log)
+	}
+	var b strings.Builder
+	if note != "" {
+		b.WriteString(note + "\n")
+	}
+	if dry {
+		fmt.Fprintf(&b, "dry run: attach to %s (nothing changed)\n", tag)
+	} else {
+		fmt.Fprintf(&b, "attached to %s\n", tag)
+	}
+	b.WriteString(log.String())
+	return b.String(), nil
 }

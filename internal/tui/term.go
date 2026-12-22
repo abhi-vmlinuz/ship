@@ -17,6 +17,7 @@ import (
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
 	"github.com/abhi-vmlinuz/ship/internal/history"
+	"github.com/abhi-vmlinuz/ship/internal/onboard"
 	"github.com/abhi-vmlinuz/ship/internal/project"
 	upd "github.com/abhi-vmlinuz/ship/internal/update"
 )
@@ -92,6 +93,10 @@ func Run(opts Options) int {
 	m.Version = opts.Version
 	m.NoColor = os.Getenv("NO_COLOR") != ""
 	m.ThemeIdx = loadSavedTheme()
+	if st, err := onboard.Inspect(); err == nil && !st.Done {
+		m.Screen = ScreenOnboard
+		m.Onboard = st
+	}
 	m, effects := m.Update(TickMsg(time.Now()))
 
 	prevScreen := m.Screen
@@ -201,7 +206,8 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 					detected = detectRepoLicense(path)
 				}
 				info, _ := upd.LoadResult()
-				events <- SettingsMsg{Global: g, Project: p, Path: path, DetectedLicense: detected, UpdateInfo: info, Err: err}
+				onboardState, _ := onboard.Inspect()
+				events <- SettingsMsg{Global: g, Project: p, Path: path, DetectedLicense: detected, UpdateInfo: info, Onboard: onboardState, Err: err}
 			}(e.Path)
 		case SaveSettings:
 			go func(e SaveSettings) {
@@ -285,6 +291,11 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 				}
 				RunJob(ctx, spec, events)
 			}(e.Spec)
+		case RunOnboard:
+			go func() {
+				res, err := onboard.Run(context.Background())
+				events <- OnboardMsg{Result: res, Err: err}
+			}()
 		case CheckUpdate:
 			go func(version string) {
 				g, err := config.LoadGlobal()

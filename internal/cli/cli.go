@@ -13,6 +13,7 @@ const usage = `ship - signed release engine
 usage: ship <command> [flags]
 
 commands:
+  onboard  create the signing key and global config (one-time)
   add      register a repository
   scan     discover repositories
   ls       list registered projects
@@ -42,6 +43,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "--help", "-h", "help":
 		fmt.Fprint(stdout, usage)
 		return 0
+	case "onboard", "setup":
+		return runOnboard(args[1:], stdout, stderr)
 	case "add":
 		return runAdd(args[1:], stdout, stderr)
 	case "scan":

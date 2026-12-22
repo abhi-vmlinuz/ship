@@ -62,6 +62,13 @@ func (githubProvider) CreateRelease(ctx context.Context, r Release) error {
 	return nil
 }
 
+func (githubProvider) EditRelease(ctx context.Context, owner, repo, tag, notes string) error {
+	if _, err := gh(ctx, notes, "release", "edit", tag, "--repo", repoArg(owner, repo), "--notes-file", "-"); err != nil {
+		return fmt.Errorf("gh release edit: %w", err)
+	}
+	return nil
+}
+
 func (githubProvider) UploadAsset(ctx context.Context, owner, repo, tag, path string) error {
 	if _, err := gh(ctx, "", "release", "upload", tag, path, "--repo", repoArg(owner, repo), "--clobber"); err != nil {
 		return fmt.Errorf("gh release upload: %w", err)

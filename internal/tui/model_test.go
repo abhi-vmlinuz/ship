@@ -6,6 +6,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
 	"github.com/abhi-vmlinuz/ship/internal/doctor"
+	"github.com/abhi-vmlinuz/ship/internal/onboard"
 	upd "github.com/abhi-vmlinuz/ship/internal/update"
 )
 
@@ -553,5 +554,61 @@ func TestSettingsGlobalTargetsDropdown(t *testing.T) {
 	out := plain(m.View())
 	if !strings.Contains(out, "SELECT DEFAULT BUILD TARGETS") {
 		t.Fatalf("missing targets picker:\n%s", out)
+	}
+}
+
+func TestOnboardingScreenFlow(t *testing.T) {
+	m := sized(New(), 100, 30)
+	m.Screen = ScreenOnboard
+	m.Onboard = onboard.State{ConfigPath: "/c/config.toml", KeyPath: "/c/minisign.key", PublicKeyPath: "/c/minisign.pub"}
+	m, effects := m.Update(KeyMsg{Type: KeyEnter})
+	if len(effects) != 1 {
+		t.Fatalf("effects = %+v", effects)
+	}
+	if _, ok := effects[0].(RunOnboard); !ok || !m.OnboardBusy {
+		t.Fatalf("effect = %T busy=%v", effects, m.OnboardBusy)
+	}
+	m, effects = m.Update(OnboardMsg{Result: onboard.Result{Created: true, Message: "onboarded ship", State: onboard.State{Done: true}}})
+	if m.Screen != ScreenDashboard || m.OnboardBusy {
+		t.Fatalf("screen=%v busy=%v", m.Screen, m.OnboardBusy)
+	}
+	if len(effects) != 1 {
+		t.Fatalf("expected refresh after onboarding, got %+v", effects)
+	}
+	if _, ok := effects[0].(Refresh); !ok {
+		t.Fatalf("effect = %T", effects[0])
+	}
+	if !strings.Contains(m.Status, "onboarded") {
+		t.Fatalf("status = %q", m.Status)
+	}
+}
+
+func TestOnboardingFailureStaysOnScreen(t *testing.T) {
+	m := New()
+	m.Screen = ScreenOnboard
+	m.OnboardBusy = true
+	m, effects := m.Update(OnboardMsg{Err: errString("minisign missing")})
+	if m.Screen != ScreenOnboard || m.OnboardBusy || len(effects) != 0 {
+		t.Fatalf("screen=%v busy=%v effects=%+v", m.Screen, m.OnboardBusy, effects)
+	}
+	if !strings.Contains(m.OnboardErr, "minisign missing") {
+		t.Fatalf("onboard error = %q", m.OnboardErr)
+	}
+}
+
+func TestSettingsOnboardingActionOnlyWhenNeeded(t *testing.T) {
+	s := NewSettings(config.DefaultGlobal(), nil, "")
+	s.Onboard = onboard.State{Done: true}
+	s.rebuild()
+	for _, f := range s.Fields {
+		if f.Key == "op.onboard" {
+			t.Fatal("onboarding action must be hidden once complete")
+		}
+	}
+	s.Onboard = onboard.State{Done: false, Detail: "no signing key configured"}
+	s.rebuild()
+	idx := fieldIndex(t, &Form{Fields: s.Fields}, "op.onboard")
+	if idx < 0 {
+		t.Fatal("onboarding action missing when setup is needed")
 	}
 }

@@ -144,8 +144,16 @@ func TestAttachAddsPackagesToExistingRelease(t *testing.T) {
 	}
 	out.Reset()
 	errb.Reset()
-	if code := Run([]string{"attach", repo, "--tag", "v0.1.0", "--formats", formats, "--yes"}, &out, &errb); code != 0 {
+	notesFile := filepath.Join(t.TempDir(), "release-notes.md")
+	notesText := "## What changed\n\n- added packages\n"
+	if err := os.WriteFile(notesFile, []byte(notesText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := Run([]string{"attach", repo, "--tag", "v0.1.0", "--formats", formats, "--notes-file", notesFile, "--yes"}, &out, &errb); code != 0 {
 		t.Fatalf("attach: exit %d: %s", code, errb.String())
+	}
+	if got, err := os.ReadFile(filepath.Join(dist, ".notes", "v0.1.0.md")); err != nil || string(got) != notesText {
+		t.Fatalf("release notes = %q, err=%v", got, err)
 	}
 	if entries, err := os.ReadDir(filepath.Join(dist, "v0.1.0")); err == nil {
 		var names []string

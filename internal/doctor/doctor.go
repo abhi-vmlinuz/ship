@@ -10,6 +10,7 @@ import (
 
 	"github.com/abhi-vmlinuz/ship/internal/adapter"
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/detect"
 )
 
 // Check is one environment or project check.
@@ -28,11 +29,27 @@ func Checks() []Check {
 
 	reg, _ := config.LoadRegistry()
 	requested := map[string]bool{}
+	needGH := len(reg) == 0
+	needGLab := false
 	for _, p := range reg {
-		if proj, err := config.LoadProject(p); err == nil {
-			for _, f := range proj.Package.EffectiveFormats() {
-				requested[f] = true
+		proj, err := config.LoadProject(p)
+		if err != nil {
+			continue
+		}
+		for _, f := range proj.Package.EffectiveFormats() {
+			requested[f] = true
+		}
+		forge := proj.Forge
+		if forge == "" {
+			if st, err := detect.Repo(p); err == nil {
+				forge = st.Forge
 			}
+		}
+		switch forge {
+		case "github":
+			needGH = true
+		case "gitlab":
+			needGLab = true
 		}
 	}
 
@@ -50,7 +67,8 @@ func Checks() []Check {
 		add(name, "ok", "found")
 	}
 	tool("git", "required", true)
-	tool("gh", "required", true)
+	tool("gh", "required for GitHub releases", needGH)
+	tool("glab", "required for GitLab releases", needGLab)
 	tool("minisign", "required", true)
 	tool("go", "optional: Go adapter", false)
 	tool("cargo", "optional: Rust adapter", false)
@@ -62,17 +80,28 @@ func Checks() []Check {
 	if err != nil {
 		add("config", "missing", err.Error())
 	} else if g.Sign.Key == "" {
-		add("signing key", "missing", "set [sign].key")
+		add("signing key", "missing", "run ship onboard (or set [sign].key)")
 	} else if _, err := os.Stat(g.Sign.Key); err != nil {
 		add("signing key", "missing", g.Sign.Key)
+	} else if g.Sign.PublicKey == "" {
+		add("signing key", "missing", "public key missing; run ship onboard or set [sign].public_key")
 	} else {
 		add("signing key", "ok", g.Sign.Key)
 	}
 
-	if out, err := exec.Command("gh", "auth", "status").CombinedOutput(); err != nil {
-		add("gh auth", "missing", string(out))
-	} else {
-		add("gh auth", "ok", "authenticated")
+	if needGH {
+		if out, err := exec.Command("gh", "auth", "status").CombinedOutput(); err != nil {
+			add("gh auth", "missing", string(out))
+		} else {
+			add("gh auth", "ok", "authenticated")
+		}
+	}
+	if needGLab {
+		if out, err := exec.Command("glab", "auth", "status").CombinedOutput(); err != nil {
+			add("glab auth", "missing", string(out))
+		} else {
+			add("glab auth", "ok", "authenticated")
+		}
 	}
 
 	for _, p := range reg {
