@@ -369,8 +369,10 @@ func (m Model) dashboardFooter(w int) []string {
 		items = []string{k("j/k", "Move"), k("Enter", "Select"), k("/", "Filter"), k("Esc/p", "Close")}
 	case m.Form != nil && m.Form.Picker != nil:
 		items = []string{k("j/k", "Move"), k("space", "Toggle"), k("Enter", "Apply"), k("Esc", "Cancel")}
+	case m.Form != nil && m.Form.Fields != nil && m.Form.Selected >= 0 && m.Form.Selected < len(m.Form.Fields) && m.Form.Fields[m.Form.Selected].Kind == "choice":
+		items = []string{k("j/k", "Move"), k("←/→", "Change"), k("Enter", "Choose"), k("R", "Start Release"), k("Esc", "Cancel")}
 	case m.Form != nil:
-		items = []string{k("j/k", "Move"), k("Enter", "Edit/Toggle"), k("R", "Start Release"), k("Esc", "Cancel")}
+		items = []string{k("j/k", "Move"), k("←/→", "Change"), k("Enter", "Edit/Toggle"), k("R", "Start Release"), k("Esc", "Cancel")}
 	case m.Filtering:
 		line := " " + m.paint(styleCyan, "filter: ") + m.paint(styleWhite, m.Filter) + "   " + k("Enter", "Apply") + "   " + k("Esc", "Cancel")
 		return m.roundBox("", []string{line}, w, 3, styleActive, styleTitle, false)
@@ -444,7 +446,11 @@ func (m Model) footer(w int) string {
 	case m.Form != nil && m.Form.FileBrowser != nil:
 		hint = "[j/k] move | [enter] open/select | [h/bs] up | [esc] cancel"
 	case m.Form != nil && m.Form.Picker != nil:
-		hint = "[j/k] move | [space] toggle | [enter] apply | [esc] cancel"
+		if m.Form.Picker.Multi {
+			hint = "[j/k] move | [space] toggle | [enter] apply | [esc] cancel"
+		} else {
+			hint = "[j/k] move | [enter] select | [esc] cancel"
+		}
 	case m.Form != nil && m.Form.Editing:
 		hint = "EDITING: type value | [enter] apply | [esc] cancel"
 	case m.Form != nil:
@@ -465,9 +471,9 @@ func (m Model) footer(w int) string {
 		if m.Form.Selected >= 0 && m.Form.Selected < len(m.Form.Fields) {
 			switch m.Form.Fields[m.Form.Selected].Kind {
 			case "toggle":
-				fieldHint = "[space/enter] toggle"
+				fieldHint = "[←/→/space/enter] toggle"
 			case "choice":
-				fieldHint = "[space/enter] cycle"
+				fieldHint = "[←/→] change | [enter] dropdown | [space] cycle"
 			case "multiselect":
 				fieldHint = "[enter] choose"
 			case "file":
@@ -513,7 +519,7 @@ func (m Model) footer(w int) string {
 					fieldHint = "[enter] run"
 				}
 			}
-			hint = "[h/l/tab] pane | [j/k] move | " + fieldHint
+			hint = "[h/l/tab] pane | [j/k] move | [←/→] change | " + fieldHint
 			if m.Settings.Dirty {
 				hint += " | [w] save"
 			}
@@ -660,6 +666,11 @@ func (m Model) formLines(innerW int) []string {
 			} else {
 				val = "[ OFF ]"
 			}
+		case "choice":
+			if val == "" {
+				val = "(default)"
+			}
+			val = "[ " + val + " v ]"
 		case "readonly":
 			if val == "" {
 				val = "(default)"
@@ -707,8 +718,14 @@ func (m Model) formLines(innerW int) []string {
 		var pRows []string
 		for pi, opt := range pk.Options {
 			box := "[ ] "
-			if opt.Selected {
-				box = "[x] "
+			if pk.Multi {
+				if opt.Selected {
+					box = "[x] "
+				}
+			} else if opt.Selected {
+				box = "(*) "
+			} else {
+				box = "( ) "
 			}
 			marker := "  "
 			if pi == pk.Cursor {
@@ -1607,7 +1624,7 @@ func (m Model) viewSettings(w, h int) string {
 				if v == "" {
 					v = "(default)"
 				}
-				btn := "< " + truncate(v, ctrlW-4) + " >"
+				btn := "[ " + truncate(v, ctrlW-6) + " v ]"
 				if isSel {
 					ctrl = m.paint(styleSelect, btn)
 				} else {

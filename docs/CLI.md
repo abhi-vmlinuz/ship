@@ -317,7 +317,11 @@ the dashboard refreshes every few seconds.
 
 The attach form takes the existing tag, package formats and an optional notes
 file; when notes are supplied the existing release description is replaced
-after the new assets are uploaded. Settings -> Update toggles automatic update
+after the new assets are uploaded. In the release form, choice fields are
+dropdowns, Left/Right changes toggle/choice values, and the Tag preview updates
+live from bump, prerelease, stable and retag; enabling Stable clears the
+prerelease id (disabling it restores the project default), and enabling Retag
+targets the latest existing tag. Settings -> Update toggles automatic update
 checks, picks their interval and channel, runs a check on demand, installs an
 available update, rolls back the previous binary, and shows the cached result.
 The release options form covers every `ship release` flag: bump, tag,

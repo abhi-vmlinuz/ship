@@ -705,3 +705,114 @@ func TestRunViewAppliesSkippedStep(t *testing.T) {
 		t.Fatalf("runProgress = %q, want 1/7 (skipped counts as resolved)", got)
 	}
 }
+
+func TestReleaseFormStableDropsPrereleasePreviewAndRestores(t *testing.T) {
+	m := sized(withProjects("nexus"), 120, 40)
+	m.Projects[0] = ProjectRow{
+		Name: "nexus", Path: "/p/nexus", Latest: "v0.1.2-beta.2", NextTag: "v0.1.2-beta.3",
+		Prerelease: "beta", Targets: []string{"linux/amd64"}, Formats: []string{"tar.gz"}, Asset: "flat",
+	}
+	m, _ = m.Update(key('r'))
+	tagField := func() Field { return m.Form.Fields[fieldIndex(t, m.Form, "tag")] }
+	preField := func() Field { return m.Form.Fields[fieldIndex(t, m.Form, "pre")] }
+	if got := tagField().Placeholder; got != "(auto: v0.1.2-beta.3)" {
+		t.Fatalf("initial tag preview = %q", got)
+	}
+	if out := plain(m.View()); !strings.Contains(out, "[ patch v ]") || !strings.Contains(out, "v0.1.2-beta.3") {
+		t.Fatalf("release form missing dropdown/preview:\n%s", out)
+	}
+
+	m.Form.Selected = fieldIndex(t, m.Form, "stable")
+	m, _ = m.Update(KeyMsg{Type: KeyRight})
+	if !m.Form.Fields[fieldIndex(t, m.Form, "stable")].Bool {
+		t.Fatal("right arrow did not enable stable")
+	}
+	if got := preField().Value; got != "" {
+		t.Fatalf("stable should clear prerelease id, got %q", got)
+	}
+	if got := tagField().Placeholder; got != "(auto: v0.1.2)" {
+		t.Fatalf("stable tag preview = %q, want final tag", got)
+	}
+	if out := plain(m.View()); !strings.Contains(out, "(auto: v0.1.2)") {
+		t.Fatalf("form did not show final tag preview:\n%s", out)
+	}
+
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	if m.Form.Fields[fieldIndex(t, m.Form, "stable")].Bool {
+		t.Fatal("left arrow did not disable stable")
+	}
+	if got := preField().Value; got != "beta" {
+		t.Fatalf("disabling stable should restore prerelease id, got %q", got)
+	}
+	if got := tagField().Placeholder; got != "(auto: v0.1.2-beta.3)" {
+		t.Fatalf("restored tag preview = %q", got)
+	}
+}
+
+func TestReleaseFormArrowsAndChoiceDropdown(t *testing.T) {
+	m := withProjects("x")
+	m, _ = m.Update(key('r'))
+	m.Form.Selected = fieldIndex(t, m.Form, "bump")
+	m, _ = m.Update(KeyMsg{Type: KeyRight})
+	if got := m.Form.Fields[m.Form.Selected].Value; got != "minor" {
+		t.Fatalf("right arrow bump = %q", got)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	if got := m.Form.Fields[m.Form.Selected].Value; got != "patch" {
+		t.Fatalf("left arrow bump = %q", got)
+	}
+
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Form.Picker == nil || m.Form.Picker.FieldKey != "bump" || m.Form.Picker.Multi || len(m.Form.Picker.Options) != 3 {
+		t.Fatalf("bump picker = %+v", m.Form.Picker)
+	}
+	if out := plain(m.View()); !strings.Contains(out, "SELECT BUMP") || !strings.Contains(out, "( ) minor") {
+		t.Fatalf("choice picker not rendered:\n%s", out)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyDown})
+	m, _ = m.Update(KeyMsg{Type: KeyEnter})
+	if m.Form.Picker != nil || m.Form.Fields[m.Form.Selected].Value != "minor" {
+		t.Fatalf("picker result = %+v", m.Form.Fields[m.Form.Selected])
+	}
+
+	m.Form.Selected = fieldIndex(t, m.Form, "draft")
+	m, _ = m.Update(KeyMsg{Type: KeyRight})
+	if !m.Form.Fields[m.Form.Selected].Bool {
+		t.Fatal("right arrow did not toggle draft on")
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	if m.Form.Fields[m.Form.Selected].Bool {
+		t.Fatal("left arrow did not toggle draft off")
+	}
+}
+
+func TestSettingsArrowKeysChangeChoices(t *testing.T) {
+	m := sized(New(), 120, 36)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), nil, "")
+	m.Settings.Category = 1 // Update
+	m.Settings.FocusRight = true
+
+	m.Settings.Selected = 0
+	m, _ = m.Update(KeyMsg{Type: KeyRight})
+	if !m.Settings.Global.Update.AutoCheck {
+		t.Fatal("right arrow did not enable auto_check")
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	if m.Settings.Global.Update.AutoCheck {
+		t.Fatal("left arrow did not disable auto_check")
+	}
+
+	m.Settings.Selected = 1 // hourly/daily/weekly, default daily
+	m, _ = m.Update(KeyMsg{Type: KeyRight})
+	if got := m.Settings.Global.Update.CheckInterval; got != "weekly" {
+		t.Fatalf("right arrow interval = %q", got)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	if got := m.Settings.Global.Update.CheckInterval; got != "daily" {
+		t.Fatalf("left arrow interval = %q", got)
+	}
+	if !m.Settings.Dirty {
+		t.Fatal("settings should be dirty after arrow changes")
+	}
+}

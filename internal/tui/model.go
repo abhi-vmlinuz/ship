@@ -757,6 +757,7 @@ type Form struct {
 	Project     string
 	Path        string
 	ExistingTag string
+	DefaultPre  string
 	Fields      []Field
 	Selected    int
 	Editing     bool
@@ -774,21 +775,18 @@ func newReleaseForm(row ProjectRow) *Form {
 	if existingTag == "-" || existingTag == "?" {
 		existingTag = ""
 	}
-	placeholder := "(auto from bump)"
-	if row.NextTag != "" && row.NextTag != "?" {
-		placeholder = "(auto: " + row.NextTag + ")"
-	}
-	return &Form{
+	f := &Form{
 		Title:       "release " + row.Name,
 		Action:      "release",
 		Project:     row.Name,
 		Path:        row.Path,
 		ExistingTag: existingTag,
+		DefaultPre:  pre,
 		Fields: []Field{
 			{Key: "bump", Label: "Bump", Kind: "choice", Value: "patch", Options: []string{"patch", "minor", "major"}},
-			{Key: "tag", Label: "Tag (empty = from bump)", Kind: "text", Placeholder: placeholder},
-			{Key: "pre", Label: "Prerelease id (empty = config)", Kind: "text", Value: pre},
-			{Key: "stable", Label: "Stable (ignore prerelease)", Kind: "toggle"},
+			{Key: "tag", Label: "Tag (empty = from bump)", Kind: "text"},
+			{Key: "pre", Label: "Prerelease id", Kind: "text", Value: pre},
+			{Key: "stable", Label: "Stable (final tag)", Kind: "toggle"},
 			{Key: "targets", Label: "Targets", Kind: "multiselect", Value: strings.Join(row.Targets, ",")},
 			{Key: "formats", Label: "Formats", Kind: "multiselect", Value: strings.Join(row.Formats, ",")},
 			{Key: "asset", Label: "Asset mode", Kind: "readonly", Value: asset},
@@ -801,6 +799,162 @@ func newReleaseForm(row ProjectRow) *Form {
 			{Key: "notes", Label: "Notes file", Kind: "file"},
 		},
 	}
+	f.refreshTagPreview()
+	return f
+}
+
+func (f *Form) field(key string) *Field {
+	for i := range f.Fields {
+		if f.Fields[i].Key == key {
+			return &f.Fields[i]
+		}
+	}
+	return nil
+}
+
+func (f *Form) value(key string) string {
+	if fl := f.field(key); fl != nil {
+		return fl.Value
+	}
+	return ""
+}
+
+func (f *Form) boolValue(key string) bool {
+	if fl := f.field(key); fl != nil {
+		return fl.Bool
+	}
+	return false
+}
+
+// derivedTag previews the tag that would be released from the current form
+// values, including the stable/prerelease and retag rules.
+func (f *Form) derivedTag() string {
+	if f.Action != "release" {
+		return ""
+	}
+	if tag := strings.TrimSpace(f.value("tag")); tag != "" {
+		return tag
+	}
+	if f.boolValue("retag") && f.ExistingTag != "" {
+		return f.ExistingTag
+	}
+	bump := f.value("bump")
+	if bump == "" {
+		bump = "patch"
+	}
+	pre := strings.TrimSpace(f.value("pre"))
+	if f.boolValue("stable") {
+		pre = ""
+	} else if pre == "" {
+		pre = f.DefaultPre
+	}
+	latest := f.ExistingTag
+	tag, err := release.NextTagPre(latest, bump, pre)
+	if err != nil {
+		return ""
+	}
+	return tag
+}
+
+func (f *Form) refreshTagPreview() {
+	if f.Action != "release" {
+		return
+	}
+	fl := f.field("tag")
+	if fl == nil {
+		return
+	}
+	if auto := f.derivedTag(); auto != "" {
+		fl.Placeholder = "(auto: " + auto + ")"
+	} else {
+		fl.Placeholder = "(auto from bump)"
+	}
+}
+
+// afterFormFieldChange keeps coupled release options consistent: stable
+// clears/restores the prerelease id, retag fills the existing tag, and the
+// derived tag preview is recomputed.
+func (m *Model) afterFormFieldChange(f *Form, key string) {
+	if f.Action == "release" {
+		switch key {
+		case "stable":
+			pre := f.field("pre")
+			if pre != nil {
+				if f.boolValue("stable") {
+					pre.Value = ""
+				} else if strings.TrimSpace(pre.Value) == "" && f.DefaultPre != "" {
+					pre.Value = f.DefaultPre
+				}
+			}
+		case "retag":
+			if f.boolValue("retag") {
+				target := f.ExistingTag
+				if target != "" {
+					if tag := f.field("tag"); tag != nil && strings.TrimSpace(tag.Value) == "" {
+						tag.Value = target
+					}
+					m.Status = "retag target: " + target
+				} else {
+					m.Status = "no existing tag to retag"
+				}
+			}
+		}
+	}
+	f.refreshTagPreview()
+}
+
+func (m Model) adjustFormField(f *Form, delta int) Model {
+	if f.Selected < 0 || f.Selected >= len(f.Fields) {
+		return m
+	}
+	fl := &f.Fields[f.Selected]
+	switch fl.Kind {
+	case "toggle":
+		want := delta > 0
+		if fl.Bool != want {
+			fl.Bool = want
+			m.afterFormFieldChange(f, fl.Key)
+		}
+	case "choice":
+		if cycleChoice(fl, delta) {
+			m.afterFormFieldChange(f, fl.Key)
+		}
+	}
+	return m
+}
+
+func cycleChoice(fl *Field, delta int) bool {
+	if fl == nil || len(fl.Options) == 0 {
+		return false
+	}
+	idx := 0
+	for i, opt := range fl.Options {
+		if opt == fl.Value {
+			idx = i
+			break
+		}
+	}
+	idx = (idx + delta) % len(fl.Options)
+	if idx < 0 {
+		idx += len(fl.Options)
+	}
+	if fl.Options[idx] == fl.Value {
+		return false
+	}
+	fl.Value = fl.Options[idx]
+	return true
+}
+
+func newChoicePicker(fieldKey, title string, options []string, current string) *Picker {
+	pk := &Picker{FieldKey: fieldKey, Title: title, Multi: false}
+	for i, opt := range options {
+		sel := opt == current
+		if sel {
+			pk.Cursor = i
+		}
+		pk.Options = append(pk.Options, PickerOption{Value: opt, Selected: sel})
+	}
+	return pk
 }
 
 func newVersionForm(row ProjectRow) *Form {
@@ -1861,13 +2015,21 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 				} else {
 					opt.Selected = !opt.Selected
 				}
+			} else {
+				for i := range pk.Options {
+					pk.Options[i].Selected = i == pk.Cursor
+				}
 			}
 		case k.Type == KeyEnter:
 			var chosen []string
-			for _, opt := range pk.Options {
-				if opt.Selected {
-					chosen = append(chosen, opt.Value)
+			if pk.Multi {
+				for _, opt := range pk.Options {
+					if opt.Selected {
+						chosen = append(chosen, opt.Value)
+					}
 				}
+			} else if len(pk.Options) > 0 {
+				chosen = []string{pk.Options[pk.Cursor].Value}
 			}
 			if isTargetField(pk.FieldKey) && len(chosen) == 0 {
 				m.Status = "select at least one target"
@@ -1880,6 +2042,7 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 				}
 			}
 			f.Picker = nil
+			f.refreshTagPreview()
 			m.Status = "selected " + pk.FieldKey + ": " + strings.Join(chosen, ",")
 		}
 		return m, nil
@@ -1890,6 +2053,7 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 			f.Editing = false
 		case k.Type == KeyEnter:
 			f.Editing = false
+			f.refreshTagPreview()
 		case k.Type == KeyBackspace:
 			if r := []rune(f.Fields[f.Selected].Value); len(r) > 0 {
 				f.Fields[f.Selected].Value = string(r[:len(r)-1])
@@ -1908,6 +2072,10 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 		if f.Selected > 0 {
 			f.Selected--
 		}
+	case k.Type == KeyLeft:
+		m = m.adjustFormField(f, -1)
+	case k.Type == KeyRight:
+		m = m.adjustFormField(f, 1)
 	case k.Type == KeyEsc:
 		m.Form = nil
 	case k.Type == KeyRune && k.Rune == 'R':
@@ -2028,27 +2196,12 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 		switch fl.Kind {
 		case "toggle":
 			fl.Bool = !fl.Bool
-			if fl.Key == "retag" && fl.Bool {
-				// Retagging an existing release without an explicit tag should
-				// target the project's latest tag, not the next bumped tag.
-				target := f.ExistingTag
-				if target != "" {
-					for i := range f.Fields {
-						if f.Fields[i].Key == "tag" && strings.TrimSpace(f.Fields[i].Value) == "" {
-							f.Fields[i].Value = target
-						}
-					}
-					m.Status = "retag target: " + target
-				} else {
-					m.Status = "no existing tag to retag"
-				}
-			}
+			m.afterFormFieldChange(f, fl.Key)
 		case "choice":
-			for i, o := range fl.Options {
-				if o == fl.Value {
-					fl.Value = fl.Options[(i+1)%len(fl.Options)]
-					break
-				}
+			if k.Type == KeyEnter && len(fl.Options) > 0 {
+				f.Picker = newChoicePicker(fl.Key, "SELECT "+strings.ToUpper(fl.Label), fl.Options, fl.Value)
+			} else if cycleChoice(fl, 1) {
+				m.afterFormFieldChange(f, fl.Key)
 			}
 		case "text":
 			if k.Type == KeyEnter {
@@ -2173,12 +2326,24 @@ func (m Model) updateSettings(k KeyMsg) (Model, []Effect) {
 	case k.Type == KeyTab:
 		s.FocusRight = !s.FocusRight
 		return m, nil
-	case k.Type == KeyLeft || (k.Type == KeyRune && k.Rune == 'h'):
+	case k.Type == KeyRune && k.Rune == 'h':
 		s.FocusRight = false
 		return m, nil
-	case k.Type == KeyRight || (k.Type == KeyRune && k.Rune == 'l'):
+	case k.Type == KeyRune && k.Rune == 'l':
 		s.FocusRight = true
 		return m, nil
+	case k.Type == KeyLeft || k.Type == KeyRight:
+		if !s.FocusRight {
+			if k.Type == KeyRight {
+				s.FocusRight = true
+			}
+			return m, nil
+		}
+		delta := -1
+		if k.Type == KeyRight {
+			delta = 1
+		}
+		return m.adjustSettingsField(delta), nil
 	case k.Type == KeyRune && k.Rune == 'w':
 		return m, []Effect{SaveSettings{Global: s.Global, Project: s.Project, Path: s.Path}}
 	case k.Type == KeyEsc:
@@ -2277,6 +2442,37 @@ func (m Model) updateSettings(k KeyMsg) (Model, []Effect) {
 		}
 	}
 	return m, nil
+}
+
+func (m Model) adjustSettingsField(delta int) Model {
+	s := m.Settings
+	fields := s.CategoryFields()
+	if s.Selected < 0 || s.Selected >= len(fields) {
+		return m
+	}
+	fl := fields[s.Selected]
+	switch fl.Kind {
+	case "toggle":
+		want := delta > 0
+		if fl.Bool == want {
+			return m
+		}
+		fl.Bool = want
+	case "choice":
+		if !cycleChoice(&fl, delta) {
+			return m
+		}
+	default:
+		return m
+	}
+	if err := s.Apply(fl); err != nil {
+		m.Status = err.Error()
+		return m
+	}
+	s.Dirty = true
+	m.Status = "updated " + fl.Label + " (press w to save)"
+	s.rebuild()
+	return m
 }
 
 func (m Model) runSettingsAction(key string) (Model, []Effect) {
