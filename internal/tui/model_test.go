@@ -939,3 +939,40 @@ func TestAttachFormUsesTagAndFormatDropdowns(t *testing.T) {
 		t.Fatalf("spec = %+v", spec)
 	}
 }
+
+func TestSettingsArrowKeysSwitchPanesOnNonOptionFields(t *testing.T) {
+	m := sized(New(), 120, 36)
+	m.Screen = ScreenSettings
+	m.Settings = NewSettings(config.DefaultGlobal(), nil, "")
+	m.Settings.Category = 0 // General
+	m.Settings.FocusRight = true
+
+	m.Settings.Selected = 1 // Build Concurrency (text)
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	if m.Settings.FocusRight {
+		t.Fatal("left arrow on a text field should focus the category pane")
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyRight})
+	if !m.Settings.FocusRight {
+		t.Fatal("right arrow from the category pane should focus settings")
+	}
+
+	m.Settings.Selected = 0 // Default Build Targets (multiselect)
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	if m.Settings.FocusRight {
+		t.Fatal("left arrow on a multiselect field should focus the category pane")
+	}
+
+	// Choice/toggle fields keep Left/Right as value changes.
+	m.Settings.Category = 1 // Update
+	m.Settings.FocusRight = true
+	m.Settings.Selected = 1 // Check Interval (choice)
+	m, _ = m.Update(KeyMsg{Type: KeyRight})
+	if !m.Settings.FocusRight || m.Settings.Global.Update.CheckInterval != "weekly" {
+		t.Fatalf("choice right arrow: focus=%v interval=%q", m.Settings.FocusRight, m.Settings.Global.Update.CheckInterval)
+	}
+	m, _ = m.Update(KeyMsg{Type: KeyLeft})
+	if !m.Settings.FocusRight || m.Settings.Global.Update.CheckInterval != "daily" {
+		t.Fatalf("choice left arrow: focus=%v interval=%q", m.Settings.FocusRight, m.Settings.Global.Update.CheckInterval)
+	}
+}

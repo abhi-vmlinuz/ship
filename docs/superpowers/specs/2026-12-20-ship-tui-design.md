@@ -76,8 +76,10 @@ multi-select dropdown and an optional notes file picker. Settings uses target an
 and project overrides, then reloads the dashboard on save. Its Update category
 toggles automatic update checks, their interval and channel, runs a check on
 demand, installs an available update, rolls back the previous binary, and
-shows the cached result. Automatic checks only notify; installing an update
-stays an explicit action in the TUI, MCP or `ship update`. Settings edits the global config and
+shows the cached result. In Settings, Left/Right change choice and toggle values;
+Left returns to the category pane from non-option fields. Automatic checks only
+notify; installing an update stays an explicit action in the TUI, MCP or
+`ship update`. Settings edits the global config and
 the selected project's `ship.toml` in place (`w` writes them back). Doctor
 reuses `internal/doctor`,
 the same checks as `ship doctor`. Version editing reuses the version package.
