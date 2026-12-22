@@ -178,15 +178,36 @@ func CollectRelease(row ProjectRow) *RunView {
 			}
 		}
 	}
-	// Also show non-tar package assets (.deb, .rpm, .xbps) in the targets matrix.
+	// Seed queued rows for configured native formats, then apply the journal's
+	// actual package assets to them without creating duplicate rows.
+	r.SeedFormats(row.Targets)
 	for _, a := range r.Artifacts {
 		if strings.HasSuffix(a, ".deb") || strings.HasSuffix(a, ".rpm") || strings.HasSuffix(a, ".xbps") {
-			r.Targets = append(r.Targets, TargetRow{
-				Name:     formatLabelForArtifact(a),
-				Status:   "ok",
-				Progress: 100,
-				Artifact: a,
-			})
+			label := formatLabelForArtifact(a)
+			updated := false
+			for i := range r.Targets {
+				if r.Targets[i].Name == label {
+					r.Targets[i].Status = "ok"
+					r.Targets[i].Progress = 100
+					r.Targets[i].Artifact = a
+					updated = true
+					break
+				}
+			}
+			if !updated {
+				r.Targets = append(r.Targets, TargetRow{
+					Name: label, Status: "ok", Progress: 100, Artifact: a,
+				})
+			}
+		}
+	}
+	if hasJournal {
+		for i := range r.Targets {
+			if r.Targets[i].Status == "queued" {
+				r.Targets[i].Status = "skipped"
+				r.Targets[i].Progress = 0
+				r.Targets[i].Artifact = "not built"
+			}
 		}
 	}
 	if lines, err := previewNotes(row.Path); err == nil {

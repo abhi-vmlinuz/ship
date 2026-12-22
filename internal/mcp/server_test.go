@@ -762,3 +762,26 @@ func TestAttachToolEditsNotes(t *testing.T) {
 		t.Fatalf("notes file = %q err=%v", b, err)
 	}
 }
+
+func TestInitProjectToolPassesFormats(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resps := serveInput(t,
+		requestLine(1, "tools/call", callParams("ship_init_project", map[string]any{"path": dir, "formats": "deb,rpm"})),
+	)
+	text, isErr := toolText(t, resps[0])
+	if isErr {
+		t.Fatalf("ship_init_project failed: %s", text)
+	}
+	p, err := config.LoadProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Package.Formats, ","); got != "tar.gz,deb,rpm" {
+		t.Fatalf("formats = %q", got)
+	}
+}

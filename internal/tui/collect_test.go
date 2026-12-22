@@ -155,8 +155,16 @@ func TestCollectReleaseMarksUnbuiltTargetsSkipped(t *testing.T) {
 	}
 	r := CollectRelease(row)
 	status := map[string]TargetRow{}
+	counts := map[string]int{}
 	for _, tg := range r.Targets {
 		status[tg.Name] = tg
+		counts[tg.Name]++
+	}
+	if counts["amd64/rpm"] != 1 || status["amd64/rpm"].Status != "ok" {
+		t.Fatalf("amd64/rpm rows = %d status=%+v (all: %+v)", counts["amd64/rpm"], status["amd64/rpm"], r.Targets)
+	}
+	if counts["arm64/rpm"] != 1 || status["arm64/rpm"].Status != "skipped" {
+		t.Fatalf("arm64/rpm rows = %d status=%+v (all: %+v)", counts["arm64/rpm"], status["arm64/rpm"], r.Targets)
 	}
 	if got := status["linux/amd64"].Status; got != "ok" {
 		t.Fatalf("amd64 status = %q", got)

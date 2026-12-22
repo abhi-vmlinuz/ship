@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/abhi-vmlinuz/ship/internal/fileutil"
 )
 
 type registryFile struct {
@@ -37,12 +39,9 @@ func SaveRegistry(paths []string) error {
 			uniq = append(uniq, p)
 		}
 	}
-	if err := os.MkdirAll(ConfigDir(), 0o755); err != nil {
-		return err
-	}
 	b, err := toml.Marshal(registryFile{Projects: uniq})
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(ConfigDir(), "projects.toml"), b, 0o644)
+	return fileutil.WriteFile(filepath.Join(ConfigDir(), "projects.toml"), b, 0o644)
 }

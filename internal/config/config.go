@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/abhi-vmlinuz/ship/internal/fileutil"
 )
 
 type BuildConfig struct {
@@ -57,12 +59,9 @@ func LoadGlobal() (Global, error) {
 }
 
 func SaveGlobal(g Global) error {
-	if err := os.MkdirAll(ConfigDir(), 0o755); err != nil {
-		return err
-	}
 	b, err := toml.Marshal(g)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(ConfigDir(), "config.toml"), b, 0o644)
+	return fileutil.WriteFile(filepath.Join(ConfigDir(), "config.toml"), b, 0o644)
 }

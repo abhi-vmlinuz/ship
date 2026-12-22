@@ -206,8 +206,9 @@ type ScanDir struct {
 
 // InitProject writes ship.toml in Path (equivalent to `ship init`).
 type InitProject struct {
-	Path string
-	Lang string
+	Path    string
+	Lang    string
+	Formats string
 }
 
 // StartJob launches a background job.
@@ -369,22 +370,36 @@ func NewRunViewWith(project, tag string, targets, context []string, asset string
 		r.Targets = append(r.Targets, TargetRow{Name: t, Status: "queued", Artifact: arch})
 		r.ArtifactRows = append(r.ArtifactRows, ArtifactRow{Name: arch, Status: "pending", Note: "queued"})
 	}
-	// Seed expected rows for non-tar package formats when configured.
-	if len(r.Formats) > 0 {
-		for _, t := range targets {
-			arch := t
-			if _, a, ok := strings.Cut(t, "/"); ok {
-				arch = a
+	return r
+}
+
+// SeedFormats adds queued target rows for configured non-tar package formats.
+// It is idempotent so it can be called after setting r.Formats or on refresh.
+func (r *RunView) SeedFormats(targets []string) {
+	if len(r.Formats) == 0 {
+		return
+	}
+	have := map[string]bool{}
+	for _, t := range r.Targets {
+		have[t.Name] = true
+	}
+	for _, t := range targets {
+		arch := t
+		if _, a, ok := strings.Cut(t, "/"); ok {
+			arch = a
+		}
+		for _, fm := range r.Formats {
+			if fm == "tar.gz" {
+				continue
 			}
-			for _, fm := range r.Formats {
-				if fm == "tar.gz" {
-					continue
-				}
-				r.Targets = append(r.Targets, TargetRow{Name: arch + "/" + fm, Status: "queued"})
+			label := arch + "/" + fm
+			if have[label] {
+				continue
 			}
+			have[label] = true
+			r.Targets = append(r.Targets, TargetRow{Name: label, Status: "queued"})
 		}
 	}
-	return r
 }
 
 var stepRE = regexp.MustCompile(`^\[\d+/\d+\] (\w+)(?: ok \(([^)]*)\)| skipped(?: \(([^)]*)\))?| failed: (.*))?$`)
@@ -752,17 +767,19 @@ type Field struct {
 
 // Form is a modal editor for release options or a version.
 type Form struct {
-	Title       string
-	Action      string // release, version, attach, add, scan, init
-	Project     string
-	Path        string
-	ExistingTag string
-	DefaultPre  string
-	Fields      []Field
-	Selected    int
-	Editing     bool
-	FileBrowser *FileBrowser
-	Picker      *Picker
+	Title         string
+	Action        string // release, version, attach, add, scan, init
+	Project       string
+	Path          string
+	ExistingTag   string
+	DefaultPre    string
+	SavedPre      string
+	AutoFilledTag bool
+	Fields        []Field
+	Selected      int
+	Editing       bool
+	FileBrowser   *FileBrowser
+	Picker        *Picker
 }
 
 func newReleaseForm(row ProjectRow) *Form {
@@ -881,22 +898,35 @@ func (m *Model) afterFormFieldChange(f *Form, key string) {
 			pre := f.field("pre")
 			if pre != nil {
 				if f.boolValue("stable") {
-					pre.Value = ""
-				} else if strings.TrimSpace(pre.Value) == "" && f.DefaultPre != "" {
-					pre.Value = f.DefaultPre
+					if pre.Value != "" {
+						f.SavedPre = pre.Value
+						pre.Value = ""
+					}
+				} else if strings.TrimSpace(pre.Value) == "" {
+					if f.SavedPre != "" {
+						pre.Value = f.SavedPre
+						f.SavedPre = ""
+					} else if f.DefaultPre != "" {
+						pre.Value = f.DefaultPre
+					}
 				}
 			}
 		case "retag":
+			tag := f.field("tag")
 			if f.boolValue("retag") {
 				target := f.ExistingTag
 				if target != "" {
-					if tag := f.field("tag"); tag != nil && strings.TrimSpace(tag.Value) == "" {
+					if tag != nil && strings.TrimSpace(tag.Value) == "" {
 						tag.Value = target
+						f.AutoFilledTag = true
 					}
 					m.Status = "retag target: " + target
 				} else {
 					m.Status = "no existing tag to retag"
 				}
+			} else if f.AutoFilledTag && tag != nil && tag.Value == f.ExistingTag {
+				tag.Value = ""
+				f.AutoFilledTag = false
 			}
 		}
 	}
@@ -1025,6 +1055,7 @@ func newInitForm(defaultPath string) *Form {
 		Fields: []Field{
 			{Key: "path", Label: "Project path", Kind: "text", Value: defaultPath},
 			{Key: "lang", Label: "Adapter override", Kind: "choice", Value: "", Options: []string{"", "go", "rust", "node", "python", "shell", "generic"}},
+			{Key: "formats", Label: "Package formats", Kind: "text", Placeholder: "deb,rpm,xbps (optional)"},
 		},
 	}
 }
@@ -2107,18 +2138,20 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 			m.Status = "scanning: " + root
 			return m, []Effect{ScanDir{Root: root}}
 		case "init":
-			var path, lang string
+			var path, lang, formats string
 			for _, fl := range f.Fields {
 				switch fl.Key {
 				case "path":
 					path = strings.TrimSpace(fl.Value)
 				case "lang":
 					lang = strings.TrimSpace(fl.Value)
+				case "formats":
+					formats = strings.TrimSpace(fl.Value)
 				}
 			}
 			m.Form = nil
 			m.Status = "initializing ship.toml: " + path
-			return m, []Effect{InitProject{Path: path, Lang: lang}}
+			return m, []Effect{InitProject{Path: path, Lang: lang, Formats: formats}}
 		}
 		spec := f.Spec()
 		if f.Action == "version" {
@@ -2186,6 +2219,8 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 			m.Run.SignKey = signKey
 			m.Run.Forge = forge
 			m.Run.Asset = asset
+			m.Run.Formats = splitList(spec.Formats)
+			m.Run.SeedFormats(splitList(spec.Targets))
 			m.Run.Prerelease = strings.Contains(strings.TrimPrefix(tag, "v"), "-")
 			m.Run.Retag = spec.Retag
 			m.Run.Started = time.Now()

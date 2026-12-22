@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/abhi-vmlinuz/ship/internal/fileutil"
 )
 
 // Bump rewrites the single occurrence of pattern in path with newVersion.
@@ -38,5 +40,5 @@ func BumpIn(path, section, pattern, newVersion string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(out), info.Mode())
+	return fileutil.WriteFile(path, []byte(out), info.Mode().Perm())
 }

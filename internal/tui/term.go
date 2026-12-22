@@ -269,17 +269,17 @@ func execEffects(m Model, effects []Effect, events chan<- Msg, cancel *context.C
 				events <- StatusMsg{Text: fmt.Sprintf("scan complete: added %d, skipped %d", added, skipped), Refresh: true}
 			}(e.Root)
 		case InitProject:
-			go func(dir, lang string) {
+			go func(dir, lang, formats string) {
 				if dir == "" {
 					dir, _ = os.Getwd()
 				}
-				_, _, err := project.Init(project.InitOptions{Dir: dir, Lang: lang})
+				_, _, err := project.Init(project.InitOptions{Dir: dir, Lang: lang, Formats: splitList(formats)})
 				if err != nil {
 					events <- StatusMsg{Text: "init failed: " + err.Error(), Err: true}
 					return
 				}
 				events <- StatusMsg{Text: "wrote " + filepath.Join(dir, "ship.toml"), Refresh: true}
-			}(e.Path, e.Lang)
+			}(e.Path, e.Lang, e.Formats)
 		case StartJob:
 			go func(spec JobSpec) {
 				ctx, c := context.WithCancel(context.Background())

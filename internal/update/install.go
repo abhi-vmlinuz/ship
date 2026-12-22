@@ -257,31 +257,6 @@ func (c *Client) healthCheck(ctx context.Context, bin, expectVersion string) err
 	return nil
 }
 
-func copyFileMode(src, dst string, mode os.FileMode) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	if err := out.Chmod(mode); err != nil {
-		out.Close()
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
-}
-
 func stageBeside(src, dest string) (string, error) {
 	mode := os.FileMode(0o755)
 	if info, err := os.Stat(dest); err == nil {
@@ -289,14 +264,31 @@ func stageBeside(src, dest string) (string, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
 	f, err := os.CreateTemp(filepath.Dir(dest), "."+filepath.Base(dest)+".update-*")
 	if err != nil {
 		return "", err
 	}
 	tmp := f.Name()
-	f.Close()
-	os.Remove(tmp)
-	if err := copyFileMode(src, tmp, mode|0o100); err != nil {
+	fail := func(err error) (string, error) {
+		f.Close()
+		os.Remove(tmp)
+		return "", err
+	}
+	if _, err := io.Copy(f, in); err != nil {
+		return fail(err)
+	}
+	if err := f.Chmod(mode | 0o100); err != nil {
+		return fail(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
 		os.Remove(tmp)
 		return "", err
 	}
