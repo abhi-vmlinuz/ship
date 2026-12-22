@@ -687,3 +687,21 @@ func TestRetagToggleShowsAndTargetsLatestTag(t *testing.T) {
 		t.Fatalf("spec = %+v, want retag of v0.1.4", spec)
 	}
 }
+
+func TestRunViewAppliesSkippedStep(t *testing.T) {
+	r := NewRunView("ship", "v0.1.4", []string{"linux/amd64"}, nil)
+	r.Apply("[2/7] bump")
+	r.Apply("[2/7] bump skipped (already at 0.1.4)")
+	if r.Steps[1].Status != "skipped" || r.Steps[1].Detail != "already at 0.1.4" {
+		t.Fatalf("step = %+v", r.Steps[1])
+	}
+	m := sized(withProjects("ship"), 120, 32)
+	m.Run = r
+	out := plain(m.View())
+	if !strings.Contains(out, "skipped") {
+		t.Fatalf("rendered view missing skipped status:\n%s", out)
+	}
+	if got := runProgress(r); got != "1/7" {
+		t.Fatalf("runProgress = %q, want 1/7 (skipped counts as resolved)", got)
+	}
+}

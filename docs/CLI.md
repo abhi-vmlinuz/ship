@@ -159,6 +159,10 @@ ship release tquery --notes-file CHANGELOG.md
 ship release tquery --tag v0.2.0 --retag   # rebuild an existing tag in place
 ```
 
+Steps with nothing to do are marked skipped rather than ok: for example,
+`bump` is skipped when every configured version file already matches the target
+version, as happens when retagging the current release without a version bump.
+
 `--retag` is destructive: it moves the tag to HEAD, force-pushes it, and
 overwrites existing release assets with the same names. Build and sign still
 finish before the tag moves, so a failed rebuild leaves the old tag untouched.
