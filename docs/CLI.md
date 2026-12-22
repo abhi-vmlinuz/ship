@@ -136,6 +136,13 @@ finish before the tag moves, so a failed rebuild leaves the old tag untouched.
 Use it to replace a broken release; use `--publish-only` when only the upload
 failed.
 
+Rust cross targets such as `linux/arm64` need both the rustup target and a
+cross linker. Preflight checks for both before bumping or building. When
+`aarch64-linux-gnu-gcc` is on `PATH`, ship passes the cargo linker and `CC_*`
+environment variables automatically; otherwise install `gcc-aarch64-linux-gnu`
+or set `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER` and use the current
+host target if you do not need arm64.
+
 Recovering a failed release:
 
 ```sh
@@ -199,8 +206,9 @@ Prints the OS first, then checks toolchains (`git`, `gh`, `minisign` required;
 `go`, `cargo`, `rpmbuild`, `dpkg-deb`, `xbps-create` reported as warnings
 unless a registered project needs them - a project requesting the rpm format
 makes a missing `rpmbuild` a failure), the signing key, forge
-authentication, and every registered project. Exits `1` when something
-required is missing.
+authentication, and every registered project. For Rust projects it validates
+each configured target, including the rustup target and cross linker needed
+for arm64. Exits `1` when something required is missing.
 
 ```sh
 ship doctor
@@ -236,13 +244,18 @@ the dashboard refreshes every few seconds.
 | Screen | Keys |
 | --- | --- |
 | dashboard | `j`/`k` move, `g`/`G` first/last, `/` filter, `r` release options, `v` verify, `s` settings, `d` doctor, `V` set version, `l` log, `x` abort a running job, `?` help, `q` quit |
-| release options | `j`/`k` move, `enter` edit or toggle, `R` start, `esc` cancel |
+| release options | `j`/`k` move, `enter` edit/toggle/choose (targets and formats open multi-select pickers), `R` start, `esc` cancel |
 | settings | `j`/`k` move, `enter` edit/toggle, `w` save, `esc` close |
 | doctor | `r` re-check, `esc` back |
 
 The release options form covers every `ship release` flag: bump, tag,
 prerelease id, stable graduation, targets, asset mode, draft, dry-run, resume,
-publish-only, retag, no-commit and a notes file. The dashboard also shows the
+publish-only, retag, no-commit and a notes file. Targets and package formats
+open multi-select pickers whose choices are passed as `--targets` and
+`--formats` for that release, so no `ship.toml` edit is needed. Settings uses
+the same pickers for global defaults and project overrides, and saving
+settings refreshes the dashboard. After a release, configured targets without
+journal assets are shown as skipped, not queued. The dashboard also shows the
 prerelease channel, flat asset layout and workspace components for the selected
 project.
 The dashboard tracks each pipeline step, the build target matrix, produced

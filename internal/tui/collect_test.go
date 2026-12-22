@@ -120,3 +120,53 @@ func TestCollectDetailWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectReleaseMarksUnbuiltTargetsSkipped(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	repo := initRepo(t)
+	config.SaveProject(repo, config.Project{
+		Name:  "rxlsx-viewer",
+		Build: config.ProjectBuild{Adapter: "rust", Targets: []string{"linux/amd64", "linux/arm64"}},
+	})
+	jpath := pipeline.JournalPath("rxlsx-viewer", "v0.1.0")
+	j := &pipeline.Journal{
+		Tag: "v0.1.0",
+		Steps: map[string]pipeline.StepState{
+			"preflight": {Status: pipeline.StatusDone},
+			"bump":      {Status: pipeline.StatusDone},
+			"build":     {Status: pipeline.StatusDone},
+			"package":   {Status: pipeline.StatusDone},
+			"sign":      {Status: pipeline.StatusDone},
+			"tag":       {Status: pipeline.StatusDone},
+			"publish":   {Status: pipeline.StatusDone},
+		},
+		Assets: []string{
+			filepath.Join(filepath.Dir(jpath), "rxlsx-viewer_0.1.0_linux_amd64.tar.gz"),
+			filepath.Join(filepath.Dir(jpath), "rxlsx-viewer-0.1.0-1.x86_64.rpm"),
+		},
+	}
+	if err := j.Save(jpath); err != nil {
+		t.Fatal(err)
+	}
+	row := ProjectRow{
+		Name: "rxlsx-viewer", Path: repo, Latest: "v0.1.0", NextTag: "v0.1.1",
+		Targets: []string{"linux/amd64", "linux/arm64"}, Formats: []string{"tar.gz", "rpm"},
+	}
+	r := CollectRelease(row)
+	status := map[string]TargetRow{}
+	for _, tg := range r.Targets {
+		status[tg.Name] = tg
+	}
+	if got := status["linux/amd64"].Status; got != "ok" {
+		t.Fatalf("amd64 status = %q", got)
+	}
+	if got := status["linux/arm64"].Status; got != "skipped" {
+		t.Fatalf("arm64 status = %q, want skipped (%+v)", got, status["linux/arm64"])
+	}
+	for _, ar := range r.ArtifactRows {
+		if strings.Contains(ar.Name, "linux_arm64") || strings.Contains(ar.Name, "linux-arm64") {
+			t.Fatalf("skipped target leaked pending artifact row: %+v", ar)
+		}
+	}
+}

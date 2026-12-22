@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
@@ -75,5 +76,56 @@ func TestRustBuildHost(t *testing.T) {
 	}
 	if _, err := os.Stat(arts[0].Path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRustCrossLinkerAutoEnv(t *testing.T) {
+	dir := t.TempDir()
+	linker := filepath.Join(dir, "aarch64-linux-gnu-gcc")
+	if err := os.WriteFile(linker, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER", "")
+	t.Setenv("CC_aarch64_unknown_linux_gnu", "")
+	t.Setenv("CC_aarch64-unknown-linux-gnu", "")
+	arm := Target{OS: "linux", Arch: "arm64"}
+	if got := findRustCrossLinker(arm); got != linker {
+		t.Fatalf("linker = %q, want %q", got, linker)
+	}
+	env := strings.Join(rustBuildEnv(arm), "\n")
+	for _, want := range []string{
+		"CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=" + linker,
+		"CC_aarch64_unknown_linux_gnu=" + linker,
+	} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("missing %q in env", want)
+		}
+	}
+}
+
+func TestRustBuildEnvKeepsExplicitLinker(t *testing.T) {
+	arm := Target{OS: "linux", Arch: "arm64"}
+	t.Setenv("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER", "/custom/linker")
+	if got := findRustCrossLinker(arm); got != "/custom/linker" {
+		t.Fatalf("linker = %q", got)
+	}
+}
+
+func TestRustValidateTargetRequiresCrossLinker(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("rustc", "#!/bin/sh\necho 'host: x86_64-unknown-linux-gnu'\n")
+	write("rustup", "#!/bin/sh\necho aarch64-unknown-linux-gnu\n")
+	t.Setenv("PATH", dir)
+	t.Setenv("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER", "")
+	err := rustAdapter{}.ValidateTarget(Target{OS: "linux", Arch: "arm64"})
+	if err == nil || !strings.Contains(err.Error(), "cross linker") {
+		t.Fatalf("err = %v", err)
 	}
 }

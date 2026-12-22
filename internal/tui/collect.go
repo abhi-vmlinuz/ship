@@ -88,6 +88,7 @@ func CollectRelease(row ProjectRow) *RunView {
 		}
 	}
 	tag, path := pipeline.LatestJournal(row.Name)
+	hasJournal := path != ""
 	if path != "" {
 		r.JournalPath = path
 		if j, err := pipeline.LoadJournal(path); err == nil {
@@ -135,6 +136,15 @@ func CollectRelease(row ProjectRow) *RunView {
 			r.Targets[i].Status = "ok"
 			r.Targets[i].Progress = 100
 			r.Targets[i].Artifact = strings.Join(matched, ",")
+			continue
+		}
+		if hasJournal {
+			// The release journal records what was actually built. A configured
+			// target with no matching asset was skipped for this release, not
+			// left queued forever.
+			r.Targets[i].Status = "skipped"
+			r.Targets[i].Progress = 0
+			r.Targets[i].Artifact = "not built"
 			continue
 		}
 		if r.Tag != "" {
