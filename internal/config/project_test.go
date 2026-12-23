@@ -84,6 +84,48 @@ func TestSaveProjectRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPackagePayloadAndScriptsConfig(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ship.toml"), []byte(`
+[package]
+formats = ["deb", "rpm"]
+group = "demo"
+user = "demo"
+
+[[package.files]]
+source = "deploy/unit"
+path = "usr/lib/systemd/system/demo.service"
+mode = "0644"
+config = false
+
+[[package.files]]
+source = "deploy/demo.conf"
+path = "etc/demo/demo.conf"
+config = true
+
+[package.scripts]
+preinst = "packaging/preinst.sh"
+postinst = "packaging/postinst.sh"
+pre = "packaging/pre.sh"
+post = "packaging/post.sh"
+install = "packaging/install.sh"
+remove = "packaging/remove.sh"
+`), 0o644)
+	p, err := LoadProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Package.Group != "demo" || p.Package.User != "demo" {
+		t.Fatalf("accounts = %q/%q", p.Package.Group, p.Package.User)
+	}
+	if len(p.Package.Files) != 2 || p.Package.Files[1].Path != "etc/demo/demo.conf" || !p.Package.Files[1].Config {
+		t.Fatalf("files = %+v", p.Package.Files)
+	}
+	if p.Package.Scripts == nil || p.Package.Scripts.Preinst != "packaging/preinst.sh" || p.Package.Scripts.Install != "packaging/install.sh" {
+		t.Fatalf("scripts = %+v", p.Package.Scripts)
+	}
+}
+
 func TestProjectUpdatePolicy(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "ship.toml"), []byte("[update]\nenabled = true\nowner = 'me'\nrepo = 'app'\nbinary = 'app'\npublic_key = 'RW'\nhealth_command = ['--version']\n"), 0o644)

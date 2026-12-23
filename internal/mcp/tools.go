@@ -73,7 +73,7 @@ var toolRegistry = []tool{
 	},
 	{
 		name:        "ship_release",
-		description: "Run the release pipeline for a project: bump version files, build every component, package, sign, tag and publish. Defaults to a dry run that prints what would happen; a real release only happens with dry_run=false and confirm=true. bump is patch (default), minor or major, and tag overrides bump. A prerelease channel configured in ship.toml is kept (beta -> beta.1 -> beta.2); pre overrides it and stable graduates to a final tag, and prerelease tags are marked as prereleases on the forge. targets is a comma-separated os/arch list, formats overrides package formats, and notes_file uses notes from a file when creating the release. retag moves an existing tag to HEAD, force-pushes it and overwrites the existing release assets. publish_only retries the upload from the journal, resume continues a failed run, no_commit leaves the version bump uncommitted.",
+		description: "Run the release pipeline for a project: bump version files, build every component, package, sign, tag and publish. Defaults to a dry run that prints what would happen; a real release only happens with dry_run=false and confirm=true. bump is patch (default), minor or major, and tag overrides bump. A prerelease channel configured in ship.toml is kept (beta -> beta.1 -> beta.2); pre overrides it and stable graduates to a final tag, and prerelease tags are marked as prereleases on the forge (GitLab has no draft/prerelease flags, so those options are no-ops there). targets is a comma-separated os/arch list, formats overrides package formats, and notes_file uses notes from a file when creating the release. retag moves an existing tag to HEAD, force-pushes it and overwrites the existing release assets; with notes_file it also replaces the existing release description. publish_only retries the upload from the journal, resume continues a failed run, no_commit leaves the version bump uncommitted.",
 		schema: objectSchema(map[string]any{
 			"project":      strProp("registered project name or path; defaults to the current directory"),
 			"tag":          strProp("explicit tag, overriding bump"),
@@ -96,7 +96,7 @@ var toolRegistry = []tool{
 	},
 	{
 		name:        "ship_verify",
-		description: "Verify a published release: download its assets, check the minisign signature over checksums.txt and every checksum. project defaults to the current directory; tag defaults to the latest semver tag.",
+		description: "Verify a published release: download its assets, check the minisign signature over checksums.txt with the in-process verifier, validate every checksum entry and reject unlisted assets. project defaults to the current directory; tag defaults to the latest semver tag.",
 		schema: objectSchema(map[string]any{
 			"project": strProp("registered project name or path; defaults to the current directory"),
 			"tag":     strProp("tag to verify; defaults to the latest semver tag"),

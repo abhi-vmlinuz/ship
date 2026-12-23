@@ -1046,6 +1046,42 @@ func newAttachForm(row ProjectRow, formats []string) *Form {
 	}
 }
 
+func newVerifyForm(row ProjectRow) *Form {
+	latest := row.Latest
+	if latest == "-" || latest == "?" {
+		latest = ""
+	}
+	tagOptions := sortedTags(row.Tags)
+	if latest != "" {
+		found := false
+		for _, t := range tagOptions {
+			if t == latest {
+				found = true
+				break
+			}
+		}
+		if !found {
+			tagOptions = append([]string{latest}, tagOptions...)
+		}
+	}
+	tagField := Field{Key: "tag", Label: "Tag to verify", Kind: "text", Placeholder: "(latest release)"}
+	if len(tagOptions) > 0 {
+		tagField.Kind = "choice"
+		tagField.Options = tagOptions
+		tagField.Value = latest
+		if tagField.Value == "" {
+			tagField.Value = tagOptions[0]
+		}
+	}
+	return &Form{
+		Title:   "verify " + row.Name,
+		Action:  "verify",
+		Project: row.Name,
+		Path:    row.Path,
+		Fields:  []Field{tagField},
+	}
+}
+
 // sortedTags returns release tags newest semver first, then non-semver tags.
 func sortedTags(tags []string) []string {
 	out := append([]string(nil), tags...)
@@ -1403,7 +1439,7 @@ func (s *Settings) rebuild() {
 	s.Fields = append(s.Fields,
 		Field{Key: "op.release", Category: "Release", Label: "Start Release", Desc: "Configure bump, tag, targets, draft, or dry-run and ship (ship release)", Kind: "action", Value: "Open"},
 		Field{Key: "op.attach", Category: "Release", Label: "Edit Release Packages / Notes", Desc: "Add & sign extra formats or replace notes for an existing release (ship attach)", Kind: "action", Value: "Open"},
-		Field{Key: "op.verify", Category: "Release", Label: "Verify Latest Release", Desc: "Download assets and verify minisign signature & checksums (ship verify)", Kind: "action", Value: "Run"},
+		Field{Key: "op.verify", Category: "Release", Label: "Verify Release", Desc: "Choose a release tag, download assets and verify minisign signature & checksums (ship verify)", Kind: "action", Value: "Open"},
 		Field{Key: "op.version", Category: "Release", Label: "Set Version", Desc: "Rewrite version strings across all configured source files (ship version set)", Kind: "action", Value: "Open"},
 		Field{Key: "op.history", Category: "Release", Label: "Release History", Desc: "View past releases recorded in state/history.jsonl (ship log)", Kind: "action", Value: "Open"},
 	)
@@ -1988,8 +2024,8 @@ func (m Model) updateKey(k KeyMsg) (Model, []Effect) {
 			if busy {
 				m.Status = "job running: wait for it to finish"
 			} else {
-				m.Job = &Job{Kind: "verify", Project: row.Name, Running: true, Started: time.Now()}
-				return m, []Effect{StartJob{Spec: JobSpec{Kind: "verify", Project: row.Name, Path: row.Path, Tag: row.Latest}}}
+				m.Status = ""
+				m.Form = newVerifyForm(row)
 			}
 		}
 	case k.Type == KeyRune && k.Rune == 's':
@@ -2211,6 +2247,9 @@ func (m Model) updateForm(k KeyMsg) (Model, []Effect) {
 					spec.DryRun = fl.Bool
 				}
 			}
+		}
+		if f.Action == "verify" {
+			spec = JobSpec{Kind: "verify", Project: f.Project, Path: f.Path, Tag: strings.TrimSpace(f.value("tag"))}
 		}
 		m.Form = nil
 		m.Job = &Job{Kind: spec.Kind, Project: spec.Project, Running: true, Started: time.Now()}
@@ -2604,8 +2643,8 @@ func (m Model) runSettingsAction(key string) (Model, []Effect) {
 				return m, nil
 			}
 			m.Screen = ScreenDashboard
-			m.Job = &Job{Kind: "verify", Project: row.Name, Running: true, Started: time.Now()}
-			return m, []Effect{StartJob{Spec: JobSpec{Kind: "verify", Project: row.Name, Path: row.Path, Tag: row.Latest}}}
+			m.Form = newVerifyForm(row)
+			return m, nil
 		}
 		m.Status = "no project selected"
 	case "op.version":

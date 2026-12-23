@@ -29,6 +29,7 @@ type Context struct {
 	Prerelease  bool
 	NoCommit    bool
 	Retag       bool
+	UpdateNotes bool
 	PublishOnly bool
 	WorkDir     string
 	Journal     *Journal

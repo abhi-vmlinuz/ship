@@ -162,7 +162,7 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 				logf(opts.Log, "would build %s for %s (%s)\n", f, bin.Target, bin.Name)
 				continue
 			}
-			extras, err := pkgbuild.DiscoverExtras(p.Path, bin.Name)
+			resolved, err := pkgbuild.ResolvePackage(p.Path, bin.Name, pkgbuild.SpecFromConfig(p.Package))
 			if err != nil {
 				return tag, fmt.Errorf("%s: %w", f, err)
 			}
@@ -171,7 +171,8 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 				BinaryPath: bin.Path, OutDir: work,
 				Maintainer: p.Package.Maintainer, Description: p.Package.Description,
 				License: p.Package.License, Homepage: p.Package.Homepage,
-				Extras: extras,
+				Extras: resolved.Extras, Scripts: resolved.Scripts,
+				Group: resolved.Group, User: resolved.User,
 			})
 			var skip *pkgbuild.SkipError
 			if errors.As(err, &skip) {

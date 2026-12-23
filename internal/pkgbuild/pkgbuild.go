@@ -22,14 +22,37 @@ type Input struct {
 	License     string
 	Homepage    string
 	Extras      []InstallFile
+	Scripts     Scripts
+	Group       string
+	User        string
 }
 
-// InstallFile is an extra file installed by a package (completions, man page).
-// Path is relative to the filesystem root, e.g. usr/share/man/man1/ship.1.
+// InstallFile is an extra file installed by a package (completions, man page,
+// configured payload). Path is relative to the filesystem root, e.g.
+// usr/share/man/man1/ship.1.
 type InstallFile struct {
-	Path string
-	Data []byte
-	Mode int64
+	Path   string
+	Data   []byte
+	Mode   int64
+	Config bool
+}
+
+// Scripts holds the maintainer script bodies for each native package format.
+// deb uses Preinst/Postinst/Prerm/Postrm, rpm uses Pre/Post/Preun/Postun and
+// xbps uses Install/Remove.
+type Scripts struct {
+	Preinst  []byte
+	Postinst []byte
+	Prerm    []byte
+	Postrm   []byte
+
+	Pre    []byte
+	Post   []byte
+	Preun  []byte
+	Postun []byte
+
+	Install []byte
+	Remove  []byte
 }
 
 // DiscoverExtras finds conventional completion scripts and a man page for name
@@ -138,6 +161,9 @@ func PackageVersion(version string) string {
 
 // Build writes the package and returns its path.
 func Build(format string, in Input) (string, error) {
+	if err := validateInput(in); err != nil {
+		return "", err
+	}
 	in.Version = PackageVersion(in.Version)
 	switch format {
 	case "deb":

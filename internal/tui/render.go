@@ -471,6 +471,8 @@ func (m Model) footer(w int) string {
 		switch m.Form.Action {
 		case "attach":
 			action = "attach"
+		case "verify":
+			action = "verify"
 		case "version":
 			action = "apply"
 		case "add":
@@ -1607,7 +1609,7 @@ func (m Model) viewSettings(w, h int) string {
 			{"Esc", "cancel edit, return to sidebar, or exit"},
 			{"r", "release form (from dashboard)"},
 			{"a", "edit release packages / notes (from dashboard)"},
-			{"v", "verify latest release (from dashboard)"},
+			{"v", "verify a release tag (from dashboard)"},
 			{"H", "release history (from dashboard)"},
 			{"d", "doctor checks (from dashboard)"},
 		}
