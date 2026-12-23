@@ -248,6 +248,14 @@ Checks for a newer ship release and optionally installs it. `--check` only
 reports the result and refreshes the cache. `--rollback` restores the binary
 saved by the last update.
 
+GitHub API requests are authenticated when possible. Ship checks
+`GITHUB_TOKEN`, then `GH_TOKEN`, then `gh auth token`, so it can use your
+existing `gh` login and the authenticated API rate limit instead of the
+anonymous 60 requests/hour limit. Tokens are only kept in memory and are never
+written to the cache or logs. If the API still returns a rate-limit response,
+the error includes the reset time and suggests setting `GITHUB_TOKEN`/`GH_TOKEN`
+or running `gh auth login`.
+
 Installation verifies the minisign signature over `checksums.txt` with the
 public key pinned in the binary, checks the archive sha256, health-checks the
 staged binary and atomically replaces the current one. Package-managed

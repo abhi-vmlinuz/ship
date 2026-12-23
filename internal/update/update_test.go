@@ -352,3 +352,66 @@ func TestExtractBinaryRejectsEscapingAndDuplicateEntries(t *testing.T) {
 		t.Fatal("extractor wrote a non-binary entry")
 	}
 }
+
+func TestDiscoverGitHubTokenPrefersEnvThenGh(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "env-token")
+	t.Setenv("GH_TOKEN", "gh-env-token")
+	if got := discoverGitHubToken(); got != "env-token" {
+		t.Fatalf("GITHUB_TOKEN precedence = %q", got)
+	}
+	t.Setenv("GITHUB_TOKEN", "")
+	if got := discoverGitHubToken(); got != "gh-env-token" {
+		t.Fatalf("GH_TOKEN fallback = %q", got)
+	}
+	t.Setenv("GH_TOKEN", "")
+	bin := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = \"auth\" ] && [ \"$2\" = \"token\" ]; then echo gh-cli-token; exit 0; fi\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if got := discoverGitHubToken(); got != "gh-cli-token" {
+		t.Fatalf("gh auth token fallback = %q", got)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if got := discoverGitHubToken(); got != "" {
+		t.Fatalf("missing gh should yield empty token, got %q", got)
+	}
+}
+
+func TestShipClientSendsDiscoveredToken(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "secret-token")
+	t.Setenv("GH_TOKEN", "")
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.Write([]byte("[]"))
+	}))
+	defer server.Close()
+	c := ShipClient(config.DefaultGlobal(), "0.1.0")
+	c.BaseURL = server.URL
+	_, _ = c.Check(context.Background())
+	if gotAuth != "Bearer secret-token" {
+		t.Fatalf("Authorization = %q", gotAuth)
+	}
+}
+
+func TestRateLimitErrorIsActionable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Reset", "1798000000")
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"message":"API rate limit exceeded for 1.2.3.4."}`))
+	}))
+	defer server.Close()
+	c := testClient(t, server, "/tmp/ship", "0.1.0", "pub")
+	_, err := c.Check(context.Background())
+	if err == nil {
+		t.Fatal("expected rate-limit error")
+	}
+	for _, want := range []string{"rate limit exceeded", "resets", "GITHUB_TOKEN", "GH_TOKEN", "gh auth login"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("rate-limit error missing %q: %v", want, err)
+		}
+	}
+}

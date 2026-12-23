@@ -4,8 +4,11 @@
 package update
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -181,8 +184,31 @@ func ClientFromPolicy(p Policy, current string) *Client {
 		Enabled:                 p.Enabled,
 		AllowPackageReplacement: p.AllowPackageReplacement,
 		KeepBackup:              p.KeepBackup,
+		Token:                   discoverGitHubToken(),
 		Now:                     time.Now,
 	}
+}
+
+// discoverGitHubToken finds an authenticated token without storing it. It checks
+// the standard GitHub environment variables first, then asks the gh CLI for its
+// active account token so public API checks use the authenticated rate limit.
+func discoverGitHubToken() string {
+	for _, key := range []string{"GITHUB_TOKEN", "GH_TOKEN"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	gh, err := exec.LookPath("gh")
+	if err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, gh, "auth", "token").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // ShipClient builds the client for ship itself using user preferences.
