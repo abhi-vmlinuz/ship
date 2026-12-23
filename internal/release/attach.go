@@ -150,8 +150,8 @@ func Attach(ctx context.Context, opts AttachOptions) (string, error) {
 	// Resolve the published binaries (tarballs or flat assets) and build one
 	// native package per binary and target, matching `ship release` naming.
 	binaries := collectAttachBinaries(p, existing, work, opts.DryRun)
-	if len(binaries) == 0 && !opts.DryRun {
-		return tag, fmt.Errorf("no released binaries found for %s %s", p.Name, tag)
+	if len(binaries) == 0 {
+		return tag, fmt.Errorf("no released binaries found for %s %s (release may have no packaged assets; use ship release --retag to rebuild from source)", p.Name, tag)
 	}
 
 	var added []string

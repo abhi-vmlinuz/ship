@@ -83,3 +83,22 @@ func TestAttachNotesOnlyAndOptionalNotes(t *testing.T) {
 		t.Fatalf("missing notes file error = %v", err)
 	}
 }
+
+func TestAttachEmptyReleaseErrorsEvenInDryRun(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	fake := &attachFakeProvider{exists: true, assets: nil}
+	provider.Register("fakeattachempty", func() provider.Provider { return fake })
+	repo := t.TempDir()
+	if err := config.SaveProject(repo, config.Project{Name: "ports", Forge: "fakeattachempty", Owner: "o", Repo: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	_, err := Attach(context.Background(), AttachOptions{Dir: repo, Tag: "v0.1.2", Formats: []string{"deb"}, DryRun: true, Log: &log})
+	if err == nil || !strings.Contains(err.Error(), "no released binaries found for ports v0.1.2") {
+		t.Fatalf("error = %v, want clear empty-release error", err)
+	}
+	if strings.Contains(log.String(), "edited release") {
+		t.Fatalf("log claimed an edit on empty release: %q", log.String())
+	}
+}
