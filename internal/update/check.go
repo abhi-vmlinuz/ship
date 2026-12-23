@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,7 +93,7 @@ func (c *Client) resolveRelease(ctx context.Context) (githubRelease, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return zero, fmt.Errorf("check releases: %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return zero, checkStatusError(resp, body)
 	}
 	var releases []githubRelease
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&releases); err != nil {
@@ -122,6 +123,23 @@ func (c *Client) resolveRelease(ctx context.Context) (githubRelease, error) {
 	chosen := releases[best]
 	chosen.TagName = bestTag
 	return chosen, nil
+}
+
+func checkStatusError(resp *http.Response, body []byte) error {
+	text := strings.TrimSpace(string(body))
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		rateLimited := resp.Header.Get("X-RateLimit-Remaining") == "0" || strings.Contains(strings.ToLower(text), "rate limit")
+		if rateLimited {
+			msg := "check releases: GitHub API rate limit exceeded"
+			if reset := resp.Header.Get("X-RateLimit-Reset"); reset != "" {
+				if unix, err := strconv.ParseInt(reset, 10, 64); err == nil {
+					msg += " (resets " + time.Unix(unix, 0).UTC().Format(time.RFC3339) + ")"
+				}
+			}
+			return fmt.Errorf("%s; set GITHUB_TOKEN or GH_TOKEN, or run gh auth login, then retry", msg)
+		}
+	}
+	return fmt.Errorf("check releases: %s: %s", resp.Status, text)
 }
 
 // Check queries the release source and compares it with Current. It does not
