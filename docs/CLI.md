@@ -456,6 +456,67 @@ keep_backup = true
 key = ""                  # empty falls back to the global key
 ```
 
+### Payload files
+
+`[payload].files` is the list shown in the TUI as **Settings -> Project -> Extra
+Payload Files**. It contains paths relative to the repository root; directories
+are expanded recursively when a tarball is built.
+
+```toml
+[payload]
+files = ["man/", "completions/", "LICENSE", "assets/icon.png"]
+install = ""             # reserved; currently unused
+```
+
+The TUI field shows exactly what is in this project's `ship.toml`. Empty means
+empty - there are no hidden default payload entries. On `ship init` / `ship add`,
+detection seeds it only when the field is absent:
+
+| Adapter | Auto-detected payload |
+| --- | --- |
+| `go` | `man/` and `completions/` when those directories exist |
+| `rust` | `README.md`, `LICENSE`, `completions` when they exist |
+| `shell` | each `*.sh` script |
+| `node`, `python`, `generic` | none |
+
+To add more in the TUI: select **Extra Payload Files**, press `Enter` to edit,
+enter a comma-separated list such as
+`man/,completions/,LICENSE,assets/icon.png`, press `Enter` to apply, then `w` to
+save `ship.toml`.
+
+Scope:
+
+- `[payload].files` applies to **tarball archives only** (`bundle` and `per-bin`).
+  With `per-bin`, the payload is placed in the first archive per target.
+- It does not apply to `flat` raw binaries.
+- It does not apply to native `.deb`, `.rpm` or `.xbps` packages. Those use the
+  conventional per-binary discoveries below instead.
+
+Examples of files a real package may need beyond man pages and completions:
+
+- **Desktop GUI app**: `.desktop` launcher, icons, AppStream metadata, D-Bus
+  or polkit policy files.
+- **Daemon/agent**: systemd unit files, environment templates, tmpfiles.d
+  entries, udev rules, CA certificates, default config templates.
+- **CLI with runtime data**: migrations, default themes/plugins, static web
+  assets, licenses or changelogs.
+
+Native package payload is currently limited to the binary plus these
+conventional paths for `<binary>` (discovered at the repository root by
+`pkgbuild.DiscoverExtras`):
+
+| Source | Installed path |
+| --- | --- |
+| `man/<binary>.1` | `/usr/share/man/man1/<binary>.1` |
+| `completions/<binary>.bash` | `/usr/share/bash-completion/completions/<binary>` |
+| `completions/<binary>.fish` | `/usr/share/fish/vendor_completions.d/<binary>.fish` |
+| `completions/<binary>.zsh` or `completions/_<binary>` | `/usr/share/zsh/site-functions/_<binary>` (deb remaps to `/usr/share/zsh/vendor-completions/_<binary>`) |
+
+Ship does not currently put arbitrary `[payload].files` into native packages, nor
+does it generate maintainer scripts, systemd units, config files, or user/group
+creation. If a native package needs those, that is a packaging feature to add
+to `ship`; otherwise keep ownership with the app's installer.
+
 ## Multiple binaries and mixed-language workspaces
 
 Use `adapter = "multi"` when one repository builds several binaries, possibly
