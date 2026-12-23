@@ -69,7 +69,7 @@ func Verify(ctx context.Context, opts VerifyOptions) (string, error) {
 		}
 	}
 	sums := filepath.Join(tmp, "checksums.txt")
-	if err := (sign.Signer{PublicKey: g.Sign.PublicKey}).Verify(ctx, sums); err != nil {
+	if err := sign.VerifyMinisignFile(sums, sums+".minisig", g.Sign.PublicKey); err != nil {
 		return "", err
 	}
 	logf(opts.Log, "signature ok\n")
@@ -77,20 +77,50 @@ func Verify(ctx context.Context, opts VerifyOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
+	listed := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimRight(string(b), "\r\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
 			continue
 		}
-		f, err := os.Open(filepath.Join(tmp, fields[1]))
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			return "", fmt.Errorf("checksums.txt: malformed line %q", line)
+		}
+		want, name := strings.ToLower(fields[0]), fields[1]
+		if len(want) != sha256.Size*2 {
+			return "", fmt.Errorf("checksums.txt: invalid sha256 for %q", name)
+		}
+		if _, err := hex.DecodeString(want); err != nil {
+			return "", fmt.Errorf("checksums.txt: invalid sha256 for %q", name)
+		}
+		if name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
+			return "", fmt.Errorf("checksums.txt: invalid asset name %q", name)
+		}
+		if listed[name] {
+			return "", fmt.Errorf("checksums.txt: duplicate entry %q", name)
+		}
+		listed[name] = true
+		f, err := os.Open(filepath.Join(tmp, name))
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("checksums.txt lists %s but it was not downloaded: %w", name, err)
 		}
 		h := sha256.New()
-		io.Copy(h, f)
+		_, copyErr := io.Copy(h, f)
 		f.Close()
-		if got := hex.EncodeToString(h.Sum(nil)); got != fields[0] {
-			return "", fmt.Errorf("%s: checksum mismatch", fields[1])
+		if copyErr != nil {
+			return "", copyErr
+		}
+		if got := hex.EncodeToString(h.Sum(nil)); got != want {
+			return "", fmt.Errorf("%s: checksum mismatch", name)
+		}
+	}
+	for _, name := range names {
+		if name == "checksums.txt" || name == "checksums.txt.minisig" {
+			continue
+		}
+		if !listed[name] {
+			return "", fmt.Errorf("asset %s is not listed in checksums.txt", name)
 		}
 	}
 	return fmt.Sprintf("ok %s %s (%d assets)", p.Name, tag, len(names)), nil

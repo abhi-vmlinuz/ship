@@ -38,13 +38,44 @@ type ProjectSign struct {
 	Key string `toml:"key"`
 }
 
+// PackageFile maps a repo path into a native package. Source is relative to
+// the project root; directories are expanded recursively. Path is the install
+// path relative to the filesystem root (defaults to Source). Mode is an octal
+// string such as "0644" or "0755" (default 0644). Config marks the file as a
+// configuration file (deb conffiles, rpm %config(noreplace), xbps conf_files).
+type PackageFile struct {
+	Source string `toml:"source"`
+	Path   string `toml:"path,omitempty"`
+	Mode   string `toml:"mode,omitempty"`
+	Config bool   `toml:"config,omitempty"`
+}
+
+// ProjectScripts points at maintainer scripts for each native package format.
+// Script paths are relative to the project root (or absolute).
+type ProjectScripts struct {
+	Preinst  string `toml:"preinst,omitempty"`
+	Postinst string `toml:"postinst,omitempty"`
+	Prerm    string `toml:"prerm,omitempty"`
+	Postrm   string `toml:"postrm,omitempty"`
+	Pre      string `toml:"pre,omitempty"`
+	Post     string `toml:"post,omitempty"`
+	Preun    string `toml:"preun,omitempty"`
+	Postun   string `toml:"postun,omitempty"`
+	Install  string `toml:"install,omitempty"`
+	Remove   string `toml:"remove,omitempty"`
+}
+
 // ProjectPackage selects the installable artifacts built beside the tarball.
 type ProjectPackage struct {
-	Formats     []string `toml:"formats"`
-	Maintainer  string   `toml:"maintainer"`
-	Description string   `toml:"description"`
-	License     string   `toml:"license"`
-	Homepage    string   `toml:"homepage"`
+	Formats     []string        `toml:"formats"`
+	Maintainer  string          `toml:"maintainer"`
+	Description string          `toml:"description"`
+	License     string          `toml:"license"`
+	Homepage    string          `toml:"homepage"`
+	Group       string          `toml:"group,omitempty"`
+	User        string          `toml:"user,omitempty"`
+	Files       []PackageFile   `toml:"files,omitempty"`
+	Scripts     *ProjectScripts `toml:"scripts,omitempty"`
 }
 
 // EffectiveFormats is the configured list, defaulting to the tarball only.

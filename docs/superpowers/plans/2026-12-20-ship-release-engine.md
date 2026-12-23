@@ -4,7 +4,7 @@
 
 **Goal:** Build `ship`, a Go CLI that turns a git repo into a signed, published GitHub release: detect the project, bump versions, cross-build targets, package, checksum, sign, tag, push, publish, and resume safely after failures.
 
-**Architecture:** Thin CLI (`internal/cli`) over focused packages: `config` (global/project/registry), `adapter` (per-language build recipes behind one interface), `detect` (remote + language detection), `artifact` (tarballs, checksums), `sign` (minisign), `provider` (GitHub/local), `pipeline` (journaled steps), `notes` (changelog), `ui` (tables/JSON). The TUI is a later plan; nothing here depends on it.
+**Architecture:** Thin CLI (`internal/cli`) over focused packages: `config` (global/project/registry), `adapter` (per-language build recipes behind one interface), `detect` (remote + language detection), `artifact` (tarballs, checksums), `sign` (minisign), `provider` (GitHub/local), `pipeline` (journaled steps), `notes` (changelog), `ui` (tables/JSON). The TUI is a separate layer over the same engine; nothing here depends on it.
 
 **Tech Stack:** Go 1.21+, `github.com/pelletier/go-toml/v2`, `golang.org/x/mod/semver`; shells out to `git`, `gh`, `minisign`, `go`, `cargo`.
 
@@ -34,7 +34,7 @@ These are the failure modes most likely to bite a real user. Each has a test in 
 
 ## Deferred (not in this plan)
 
-GitLab provider, optional `release.json` asset, the TUI, and the per-app updater spec. Each is a separate follow-up plan.
+Optional `release.json` asset and the per-app updater spec. The GitLab provider and TUI were implemented in follow-up work.
 
 ---
 

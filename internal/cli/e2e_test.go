@@ -92,6 +92,22 @@ echo fake > "$sig"
 	if code := Run([]string{"release", repo, "--tag", "v0.1.0", "--publish-only", "--yes"}, &out, &errb); code != 0 {
 		t.Fatalf("publish-only exit = %d: %s", code, errb.String())
 	}
+
+	// retag with --notes-file rebuilds and replaces the existing release notes
+	notesFile := filepath.Join(t.TempDir(), "notes.md")
+	notesText := "## Rebuilt release\n\n- updated binaries\n"
+	if err := os.WriteFile(notesFile, []byte(notesText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errb.Reset()
+	if code := Run([]string{"release", repo, "--tag", "v0.1.0", "--retag", "--notes-file", notesFile, "--yes"}, &out, &errb); code != 0 {
+		t.Fatalf("retag exit = %d\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
+	}
+	got, err := os.ReadFile(filepath.Join(dist, ".notes", "v0.1.0.md"))
+	if err != nil || string(got) != notesText {
+		t.Fatalf("retag notes = %q, err = %v", got, err)
+	}
 }
 
 func TestAttachAddsPackagesToExistingRelease(t *testing.T) {

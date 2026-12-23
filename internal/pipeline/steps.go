@@ -446,7 +446,7 @@ func PackageStep() Step {
 						logf(rc, "would build %s for %s (%s)\n", f, tg, a.Name)
 						continue
 					}
-					extras, err := pkgbuild.DiscoverExtras(rc.Project.Path, a.Name)
+					resolved, err := pkgbuild.ResolvePackage(rc.Project.Path, a.Name, pkgbuild.SpecFromConfig(rc.Project.Package))
 					if err != nil {
 						return fmt.Errorf("%s: %w", f, err)
 					}
@@ -455,7 +455,8 @@ func PackageStep() Step {
 						BinaryPath: a.Path, OutDir: rc.WorkDir,
 						Maintainer: rc.Project.Package.Maintainer, Description: rc.Project.Package.Description,
 						License: rc.Project.Package.License, Homepage: rc.Project.Package.Homepage,
-						Extras: extras,
+						Extras: resolved.Extras, Scripts: resolved.Scripts,
+						Group: resolved.Group, User: resolved.User,
 					})
 					var skip *pkgbuild.SkipError
 					if errors.As(err, &skip) {
@@ -587,6 +588,9 @@ func PublishStep() Step {
 		}
 		if rc.DryRun {
 			logf(rc, "would publish %s with %d assets\n", rc.Tag, len(rc.Assets))
+			if rc.Retag && rc.UpdateNotes {
+				logf(rc, "would update release notes for %s\n", rc.Tag)
+			}
 			return nil
 		}
 		if len(rc.Assets) == 0 {
@@ -604,6 +608,11 @@ func PublishStep() Step {
 			if err := rc.Provider.CreateRelease(ctx, r); err != nil {
 				return err
 			}
+		} else if rc.Retag && rc.UpdateNotes {
+			if err := rc.Provider.EditRelease(ctx, r.Owner, r.Repo, r.Tag, r.Notes); err != nil {
+				return err
+			}
+			logf(rc, "updated release notes for %s\n", r.Tag)
 		}
 		for _, a := range rc.Assets {
 			if err := rc.Provider.UploadAsset(ctx, rc.Project.Owner, rc.Project.Repo, rc.Tag, a); err != nil {

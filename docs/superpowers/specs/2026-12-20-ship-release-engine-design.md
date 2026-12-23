@@ -24,8 +24,8 @@ They meet at exactly one contract: the release asset layout (Section 9). ship pu
 - One command cuts a complete signed release: bump, build targets, package, checksum, sign, tag, push, publish.
 - Identical workflow across Go, Rust and other languages, via adapters plus a generic escape hatch.
 - Resumable after failure, dry-runnable before committing, scriptable with `--json`.
-- Later: a TUI over the same engine (`ship tui`), never a separate implementation.
-- Works with GitHub now, GitLab later, and local-only always.
+- A TUI over the same engine (`ship tui`), never a separate implementation.
+- Works with GitHub, GitLab, and local-only providers.
 
 ## 3. Non-goals
 
@@ -68,13 +68,13 @@ Chosen. No CI cost, the signing key never leaves the machine, other machines nee
 **D. TUI-first deployment manager.** A full screen app managing releases across forges.
 Deferred, not rejected. The engine must exist as a CLI first (hooks, cron and scripts need it), so the TUI becomes a mode over it.
 
-**Engine language.** Go chosen over Rust (slower to write, no benefit at this scale) and Python (worst option to distribute as a tool). Go gives a static binary, trivial cross-compilation, `os/exec` for `git`/`gh`/`cargo`, and bubbletea for the TUI later. This is "best fit", not an objective ranking.
+**Engine language.** Go chosen over Rust (slower to write, no benefit at this scale) and Python (worst option to distribute as a tool). Go gives a static binary, trivial cross-compilation, `os/exec` for `git`/`gh`/`cargo`, and bubbletea for the TUI. This is "best fit", not an objective ranking.
 
 ## 7. Decisions made
 
-- D1: Engine first, TUI later as a mode over it.
+- D1: Engine first; the TUI is a mode over the same engine.
 - D2: Written in Go.
-- D3: GitHub provider now; GitLab later behind a provider interface; `local` provider always available.
+- D3: GitHub, GitLab and `local` providers behind the provider interface.
 - D4: Auth delegated to `gh` / `glab`; ship stores no tokens.
 - D5: Adapters for Go, Rust, Node/TypeScript, Python, Shell, plus a generic command adapter.
 - D6: Builds run locally; GitHub Releases is only the distribution endpoint.
@@ -96,7 +96,7 @@ internal/provider/     provider interface + github, gitlab, local
 internal/pipeline/     release steps, journal, resume
 internal/sign/         minisign wrapper, key handling
 internal/notes/        changelog generation from commits
-internal/ui/           terminal output, tables, prompts (TUI later)
+internal/ui/           terminal output, tables, prompts
 ```
 
 ### 8.2 Adapter interface
@@ -231,7 +231,7 @@ ship release [project] [--bump patch|minor|major|--tag vX.Y.Z]
 ship verify [project] [--tag TAG]          re-download and verify signature + checksums
 ship log [project] [-n 10]                 release history
 ship init [--lang go|rust|...]             wire the convention into a new/existing repo
-ship tui                                  TUI mode (later)
+ship tui                                  TUI mode
 ```
 
 - Human tables by default; `--json` on every command for scripts.
@@ -269,7 +269,7 @@ Ordering rule: build and sign happen before the tag is pushed, so a failed build
 ## 15. Providers
 
 - `github`: `gh release view/create/edit/upload/download`, auth via `gh auth status`.
-- `gitlab`: `glab release view/create/upload/download`, auth via `glab auth status`; release notes edits use `glab release create --notes-file -` because glab has no `release edit`.
+- `gitlab`: `glab release view/create/upload/download`, auth via `glab auth status`; release notes edits use `glab release create --notes-file -` because glab has no `release edit`. GitLab releases have no draft or prerelease flags, so `--draft` and prerelease marking are no-ops there (the tag keeps its prerelease suffix).
 - `local`: writes signed assets to `dist/` for testing and for tools that are not published.
 
 ## 16. Testing strategy

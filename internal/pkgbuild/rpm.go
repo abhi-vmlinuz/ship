@@ -51,7 +51,31 @@ func buildRPM(in Input) (string, error) {
 			return "", err
 		}
 		fmt.Fprintf(&installExtras, "install -D -m %04o \"%s\" %%{buildroot}/%s\n", mode, src, rel)
-		fmt.Fprintf(&fileList, "/%s\n", rel)
+		if ex.Config {
+			fmt.Fprintf(&fileList, "%%config(noreplace) /%s\n", rel)
+		} else {
+			fmt.Fprintf(&fileList, "/%s\n", rel)
+		}
+	}
+	var scriptlets strings.Builder
+	rpmScripts := []struct {
+		section string
+		data    []byte
+	}{
+		{"%pre", scriptWithAccount(in.User, in.Group, in.Scripts.Pre, false)},
+		{"%post", in.Scripts.Post},
+		{"%preun", in.Scripts.Preun},
+		{"%postun", in.Scripts.Postun},
+	}
+	for _, sc := range rpmScripts {
+		if len(sc.data) == 0 {
+			continue
+		}
+		body := strings.ReplaceAll(string(sc.data), "%", "%%")
+		if !strings.HasSuffix(body, "\n") {
+			body += "\n"
+		}
+		fmt.Fprintf(&scriptlets, "\n%s\n%s", sc.section, body)
 	}
 	spec := fmt.Sprintf(`Name: %s
 Version: %s
@@ -66,10 +90,10 @@ License: %s
 %%install
 mkdir -p %%{buildroot}/usr/bin
 install -m 0755 %s %%{buildroot}/usr/bin/%s
-%s
+%s%s
 %%files
 /usr/bin/%s
-%s`, in.Name, in.Version, desc, in.license(), url, arch, desc, in.BinaryPath, in.Name, installExtras.String(), in.Name, fileList.String())
+%s`, in.Name, in.Version, desc, in.license(), url, arch, desc, in.BinaryPath, in.Name, installExtras.String(), scriptlets.String(), in.Name, fileList.String())
 	specPath := filepath.Join(top, "SPECS", in.Name+".spec")
 	if err := os.WriteFile(specPath, []byte(spec), 0o644); err != nil {
 		return "", err

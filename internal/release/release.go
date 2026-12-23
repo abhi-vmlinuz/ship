@@ -119,7 +119,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	rc := &pipeline.Context{
 		Project: p, Global: g, Tag: tag, Version: version, Targets: targets, Formats: opts.Formats,
 		Provider: prov, DryRun: opts.DryRun, Draft: opts.Draft, Prerelease: prerelease, NoCommit: opts.NoCommit,
-		Retag: opts.Retag, Notes: rcNotes, PublishOnly: opts.PublishOnly,
+		Retag: opts.Retag, UpdateNotes: opts.NotesFile != "", Notes: rcNotes, PublishOnly: opts.PublishOnly,
 		WorkDir: filepath.Join(config.StateDir(), p.Name, tag), Journal: journal, Log: opts.Log,
 	}
 	if opts.Resume || opts.PublishOnly {

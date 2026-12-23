@@ -149,6 +149,11 @@ ship release [project] [flags]
 The pipeline: preflight, bump, build, package, sign, tag+push, publish. Build and
 sign finish before the tag is pushed, so a failed build leaves no tag behind.
 
+Provider note: GitHub releases support draft and prerelease flags. GitLab
+releases have no equivalent flags in the `glab` flow used by ship, so `--draft`
+and the prerelease marker are no-ops for GitLab projects; the tag itself still
+carries any prerelease suffix.
+
 ```sh
 ship release --dry-run
 ship release tquery
@@ -170,6 +175,12 @@ When `--retag` is passed without `--tag`, the latest existing tag is used (in
 the TUI, toggling Retag prefills the Tag field with that tag and the empty Tag
 field shows the auto-derived next tag). Use it to replace a broken release; use
 `--publish-only` when only the upload failed.
+
+`--retag --notes-file FILE` also replaces the existing release description with
+the file contents during publish (`PublishStep` calls the provider's
+`EditRelease`). Without `--notes-file`, the existing description is left
+untouched even though assets are overwritten. The same notes-only update is
+available without rebuilding through `ship attach --tag TAG --notes-file FILE`.
 
 Native package versions are derived from the release version: semver
 prereleases such as `0.1.3-beta.1` become `0.1.3~beta.1` in deb, rpm and xbps
@@ -212,8 +223,9 @@ notes file fails before downloading or building anything.
 
 Multi-component and flat releases are supported: attach maps the published
 tarballs or flat assets back to each binary/target and builds one native
-package per binary using the same package names and per-binary man/completions
-as `ship release`. If the release has no published binaries/assets, attach fails
+package per binary using the same package names, per-binary man/completions,
+and configured `[package].files`, scripts and group/user accounts as
+`ship release`. If the release has no published binaries/assets, attach fails
 with a clear error even in dry-run (use `ship release --retag` to rebuild from
 source).
 
@@ -231,7 +243,12 @@ ship verify [project] [--tag TAG]
 ```
 
 Downloads the release assets, verifies `checksums.txt.minisig` with the
-configured public key, then checks every sha256 in `checksums.txt`.
+configured public key using the in-process native minisign verifier (the
+external `minisign` binary is not required, matching `ship update`), then
+checks every sha256 in `checksums.txt`. Every checksum line must be a valid
+64-character sha256 and a safe asset basename (no `/`, `\`, `..` or duplicate
+entries). Verification also fails if any downloaded asset other than
+`checksums.txt` or `checksums.txt.minisig` is missing from `checksums.txt`.
 
 ```sh
 ship verify tquery
@@ -334,12 +351,19 @@ the dashboard refreshes every few seconds.
 
 | Screen | Keys |
 | --- | --- |
-| dashboard | `j`/`k` move, `g`/`G` first/last, `/` filter, `r` release options, `v` verify, `s` settings, `d` doctor, `V` set version, `l` log, `x` abort a running job, `?` help, `q` quit |
+| dashboard | `j`/`k` move, `g`/`G` first/last, `/` filter, `r` release options, `v` verify (tag picker), `s` settings, `d` doctor, `V` set version, `l` log, `x` abort a running job, `?` help, `q` quit |
 | release options | `j`/`k` move, `enter` edit/toggle/choose (targets and formats open multi-select pickers), `R` start, `esc` cancel |
+| verify options | `j`/`k` move, `←`/`→` change tag, `enter` choose tag, `R` verify, `esc` cancel |
 | settings | `j`/`k` move, `enter` edit/toggle, `w` save, `esc` close |
 | doctor | `r` re-check, `esc` back |
 
-The TUI labels this flow **Edit Release** (keeping the CLI command `ship attach`). The form takes the existing tag (single-select dropdown of repo tags),
+Pressing `v` on the dashboard (or Settings -> Release -> Verify Release) opens a
+verify form whose **Tag to verify** field is a single-select dropdown of the
+project's tags, defaulting to the latest tag. If no tag is known yet, it falls
+back to a free-text field; an empty value verifies the latest release. Pressing
+`R` runs `ship verify` for the selected tag.
+
+The TUI labels the attach flow **Edit Release** (keeping the CLI command `ship attach`). The form takes the existing tag (single-select dropdown of repo tags),
 package formats (multi-select dropdown) and an optional notes file; when notes
 are supplied the existing release description is replaced after the new assets
 are uploaded. In the release form, choice fields are
@@ -392,7 +416,9 @@ for AI assistants that want to drive ship. Tools: `ship_list_projects`,
 default; it only releases when called with `dry_run=false` and
 `confirm=true`. It accepts `pre` and `stable` to override or graduate the
 project's prerelease channel, and `retag=true` to force-move an existing tag
-and overwrite its assets. `ship_project_status` reports the asset mode,
+and overwrite its assets; combining `retag=true` with `notes_file` also
+replaces the existing release description. `ship_verify` accepts `tag` just
+like `ship verify --tag`. `ship_project_status` reports the asset mode,
 prerelease channel and workspace components. `ship_add_project` and
 `ship_init_project` detect mixed-language workspaces. `ship_update` checks by
 default and only installs with `confirm=true`; package-managed installs are
@@ -498,7 +524,8 @@ Scope:
   With `per-bin`, the payload is placed in the first archive per target.
 - It does not apply to `flat` raw binaries.
 - It does not apply to native `.deb`, `.rpm` or `.xbps` packages. Those use the
-  conventional per-binary discoveries below instead.
+  conventional per-binary discoveries plus `[package].files`, documented in
+  **Native package payload, scripts and accounts** below.
 
 Examples of files a real package may need beyond man pages and completions:
 
@@ -509,9 +536,11 @@ Examples of files a real package may need beyond man pages and completions:
 - **CLI with runtime data**: migrations, default themes/plugins, static web
   assets, licenses or changelogs.
 
-Native package payload is currently limited to the binary plus these
-conventional paths for `<binary>` (discovered at the repository root by
-`pkgbuild.DiscoverExtras`):
+### Native package payload, scripts and accounts
+
+Native `.deb`, `.rpm` and `.xbps` packages always include the binary at
+`/usr/bin/<binary>` and the conventional per-binary man/completion paths
+discovered at the repository root by `pkgbuild.DiscoverExtras`:
 
 | Source | Installed path |
 | --- | --- |
@@ -520,10 +549,80 @@ conventional paths for `<binary>` (discovered at the repository root by
 | `completions/<binary>.fish` | `/usr/share/fish/vendor_completions.d/<binary>.fish` |
 | `completions/<binary>.zsh` or `completions/_<binary>` | `/usr/share/zsh/site-functions/_<binary>` (deb remaps to `/usr/share/zsh/vendor-completions/_<binary>`) |
 
-Ship does not currently put arbitrary `[payload].files` into native packages, nor
-does it generate maintainer scripts, systemd units, config files, or user/group
-creation. If a native package needs those, that is a packaging feature to add
-to `ship`; otherwise keep ownership with the app's installer.
+Additional payload files, configuration-file handling, maintainer scripts and
+package-managed service accounts are configured under `[package]`:
+
+```toml
+[package]
+group = "demo"   # optional: created idempotently in deb preinst / rpm %pre / xbps INSTALL
+user = "demo"    # optional: created in group above (or a private group if group is empty)
+
+[[package.files]]
+source = "deploy/demo.service"
+path = "usr/lib/systemd/system/demo.service"
+mode = "0644"     # octal string; default 0644
+config = false
+
+[[package.files]]
+source = "deploy/demo.conf"
+path = "etc/demo/demo.conf"
+mode = "0640"
+config = true     # deb conffiles, rpm %config(noreplace), xbps conf_files
+
+[[package.files]]
+source = "assets"             # directories are expanded recursively
+path = "usr/share/demo"
+
+[package.scripts]
+# deb control scripts
+preinst = "packaging/preinst.sh"
+postinst = "packaging/postinst.sh"
+prerm = "packaging/prerm.sh"
+postrm = "packaging/postrm.sh"
+# rpm scriptlets
+pre = "packaging/pre.sh"
+post = "packaging/post.sh"
+preun = "packaging/preun.sh"
+postun = "packaging/postun.sh"
+# xbps scripts
+install = "packaging/install.sh"  # archive ./INSTALL; $ACTION is pre or post
+remove = "packaging/remove.sh"    # archive ./REMOVE; $ACTION is pre or post
+```
+
+`[package].files` fields:
+
+| Field | Meaning |
+| --- | --- |
+| `source` | Required. File or directory relative to the repo root (absolute paths are also accepted). Directories are walked recursively and keep their relative structure. |
+| `path` | Install path relative to the filesystem root. A leading `/` is accepted. Defaults to `source`. For a file, a trailing `/` appends the source basename. |
+| `mode` | Octal permission string such as `"0644"` or `"0755"`; defaults to `0644`. |
+| `config` | Mark as a config file. Deb writes it to `conffiles`; rpm emits `%config(noreplace)`; xbps writes it in `files.plist`'s `conf_files` list with its sha256 and adds it to `props.plist` `conf_files`. |
+
+Resolution rejects duplicate destination paths (including collisions with
+discovered man/completion files), paths that escape the package root, and
+payloads targeting `usr/bin/<binary>`. Missing sources, missing script files and
+invalid octal modes fail before anything is built. Native packages include
+configured payload for both `ship release` and `ship attach`, one package per
+built binary. In a `[[components]]` workspace every binary's package receives
+the same configured files, so use distinct package names or paths when the
+files are package-specific.
+
+`[package.scripts]` paths are relative to the repo root (or absolute).
+Scripts that are configured but empty/omitted are not emitted. When `group` or
+`user` is set, ship prepends idempotent account setup to the relevant install
+script for each format:
+
+- deb: `preinst`
+- rpm: `%pre`
+- xbps: `./INSTALL`
+
+The generated setup uses `getent`, `groupadd --system`, and
+`useradd --system --gid <group> --no-create-home --shell /usr/sbin/nologin`
+(or `--user-group` when only `user` is set). Account names are restricted to
+letters, digits, `_` and `-`, starting with a letter or `_`, max 32 characters.
+Custom script content is preserved after the generated block. Systemd units are
+only installed as files; ship does not run `systemctl enable` or `daemon-reload`,
+and does not GPG-sign packages or generate apt/dnf repository metadata.
 
 ## Multiple binaries and mixed-language workspaces
 

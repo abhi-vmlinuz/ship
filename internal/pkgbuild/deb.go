@@ -52,11 +52,9 @@ func buildDeb(in Input) (string, error) {
 		fmt.Fprintf(&control, "Homepage: %s\n", in.Homepage)
 	}
 
-	controlTar, err := tarGz([]tarFile{{Name: "./control", Data: control.Bytes(), Mode: 0o644}})
-	if err != nil {
-		return "", err
-	}
-	dataFiles := []tarFile{{Name: "./usr/bin/" + in.Name, Data: bin, Mode: 0o755}}
+	var dataFiles []tarFile
+	dataFiles = append(dataFiles, tarFile{Name: "./usr/bin/" + in.Name, Data: bin, Mode: 0o755})
+	var confs []string
 	for _, ex := range in.Extras {
 		path := strings.TrimPrefix(filepath.ToSlash(ex.Path), "/")
 		// Debian zsh loads vendor completions from vendor-completions.
@@ -67,7 +65,38 @@ func buildDeb(in Input) (string, error) {
 		if mode == 0 {
 			mode = 0o644
 		}
+		if ex.Config {
+			confs = append(confs, path)
+		}
 		dataFiles = append(dataFiles, tarFile{Name: "./" + path, Data: ex.Data, Mode: mode})
+	}
+
+	controlFiles := []tarFile{{Name: "./control", Data: control.Bytes(), Mode: 0o644}}
+	if len(confs) > 0 {
+		var b strings.Builder
+		for _, p := range confs {
+			fmt.Fprintf(&b, "/%s\n", p)
+		}
+		controlFiles = append(controlFiles, tarFile{Name: "./conffiles", Data: []byte(b.String()), Mode: 0o644})
+	}
+	scripts := []struct {
+		name string
+		data []byte
+	}{
+		{"preinst", scriptWithAccount(in.User, in.Group, in.Scripts.Preinst, true)},
+		{"postinst", in.Scripts.Postinst},
+		{"prerm", in.Scripts.Prerm},
+		{"postrm", in.Scripts.Postrm},
+	}
+	for _, sc := range scripts {
+		if len(sc.data) == 0 {
+			continue
+		}
+		controlFiles = append(controlFiles, tarFile{Name: "./" + sc.name, Data: sc.data, Mode: 0o755})
+	}
+	controlTar, err := tarGz(controlFiles)
+	if err != nil {
+		return "", err
 	}
 	dataTar, err := tarGz(dataFiles)
 	if err != nil {

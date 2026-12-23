@@ -25,6 +25,10 @@ func buildXbps(in Input) (string, error) {
 	}
 	pkgver := fmt.Sprintf("%s-%s_1", in.Name, in.Version)
 
+	var propsConfs strings.Builder
+	for _, p := range configPaths(in.Extras) {
+		fmt.Fprintf(&propsConfs, "\t<string>/%s</string>\n", p)
+	}
 	props := plistHead + `<dict>
 	<key>architecture</key>
 	<string>` + arch + `</string>
@@ -39,16 +43,23 @@ func buildXbps(in Input) (string, error) {
 	<key>pkgver</key>
 	<string>` + pkgver + `</string>
 	<key>short_desc</key>
-	<string>` + in.description() + `</string>
+	<string>` + in.description() + `</string>`
+	if propsConfs.Len() > 0 {
+		props += `
+	<key>conf_files</key>
+	<array>
+` + propsConfs.String() + `	</array>`
+	}
+	props += `
 	<key>state</key>
 	<string>installed</string>
 </dict>
 </plist>
 `
-	var entries strings.Builder
-	add := func(path string, data []byte) {
+	var entries, confEntries strings.Builder
+	add := func(out *strings.Builder, path string, data []byte) {
 		sum := sha256.Sum256(data)
-		fmt.Fprintf(&entries, `		<dict>
+		fmt.Fprintf(out, `		<dict>
 			<key>file</key>
 			<string>%s</string>
 			<key>sha256</key>
@@ -57,7 +68,7 @@ func buildXbps(in Input) (string, error) {
 `, path, sum)
 	}
 	binPath := "usr/bin/" + in.Name
-	add(binPath, bin)
+	add(&entries, binPath, bin)
 	payload := []tarFile{{Name: binPath, Data: bin, Mode: 0o755}}
 	for _, ex := range in.Extras {
 		path := strings.TrimPrefix(filepath.ToSlash(ex.Path), "/")
@@ -65,22 +76,36 @@ func buildXbps(in Input) (string, error) {
 		if mode == 0 {
 			mode = 0o644
 		}
-		add(path, ex.Data)
+		if ex.Config {
+			add(&confEntries, path, ex.Data)
+		} else {
+			add(&entries, path, ex.Data)
+		}
 		payload = append(payload, tarFile{Name: path, Data: ex.Data, Mode: mode})
 	}
+	confBlock := "	<key>conf_files</key>\n	<array></array>\n"
+	if confEntries.Len() > 0 {
+		confBlock = "	<key>conf_files</key>\n	<array>\n" + confEntries.String() + "	</array>\n"
+	}
 	files := plistHead + `<dict>
-	<key>conf_files</key>
-	<array></array>
-	<key>files</key>
+` + confBlock + `	<key>files</key>
 	<array>
 ` + entries.String() + `	</array>
 </dict>
 </plist>
 `
-	dest := filepath.Join(in.OutDir, fmt.Sprintf("%s-%s_1.%s.xbps", in.Name, in.Version, arch))
-	err = tarTo(dest, append([]tarFile{
+	var prefix []tarFile
+	if install := scriptWithAccount(in.User, in.Group, in.Scripts.Install, true); len(install) > 0 {
+		prefix = append(prefix, tarFile{Name: "./INSTALL", Data: install, Mode: 0o755})
+	}
+	if len(in.Scripts.Remove) > 0 {
+		prefix = append(prefix, tarFile{Name: "./REMOVE", Data: in.Scripts.Remove, Mode: 0o755})
+	}
+	payload = append([]tarFile{
 		{Name: "props.plist", Data: []byte(props), Mode: 0o644},
 		{Name: "files.plist", Data: []byte(files), Mode: 0o644},
-	}, payload...))
+	}, payload...)
+	dest := filepath.Join(in.OutDir, fmt.Sprintf("%s-%s_1.%s.xbps", in.Name, in.Version, arch))
+	err = tarTo(dest, append(prefix, payload...))
 	return dest, err
 }
