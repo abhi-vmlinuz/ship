@@ -213,7 +213,9 @@ notes file fails before downloading or building anything.
 Multi-component and flat releases are supported: attach maps the published
 tarballs or flat assets back to each binary/target and builds one native
 package per binary using the same package names and per-binary man/completions
-as `ship release`.
+as `ship release`. If the release has no published binaries/assets, attach fails
+with a clear error even in dry-run (use `ship release --retag` to rebuild from
+source).
 
 ```sh
 ship attach tquery --formats deb,rpm

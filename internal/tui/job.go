@@ -42,7 +42,11 @@ func RunJob(ctx context.Context, spec JobSpec, out chan<- Msg) {
 			Log:       w,
 		})
 		if err == nil && tag != "" {
-			out <- JobEventMsg{Kind: "log", Line: "edited release " + tag}
+			if spec.DryRun {
+				out <- JobEventMsg{Kind: "log", Line: "dry run: edit release " + tag + " (nothing changed)"}
+			} else {
+				out <- JobEventMsg{Kind: "log", Line: "edited release " + tag}
+			}
 		}
 	case "version":
 		err = runVersionJob(spec, w)

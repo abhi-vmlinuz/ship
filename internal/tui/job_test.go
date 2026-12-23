@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/abhi-vmlinuz/ship/internal/config"
+	"github.com/abhi-vmlinuz/ship/internal/provider"
 )
 
 func drain(t *testing.T, ch chan Msg) []JobEventMsg {
@@ -93,5 +94,65 @@ func TestRunJobVersionWithoutSources(t *testing.T) {
 	events := drain(t, ch)
 	if events[len(events)-1].Err == nil {
 		t.Fatal("want an error when there are no version files")
+	}
+}
+
+type jobFakeProvider struct {
+	assets []string
+}
+
+func (jobFakeProvider) Name() string                     { return "jobfake" }
+func (jobFakeProvider) AuthStatus(context.Context) error { return nil }
+func (f jobFakeProvider) ReleaseExists(context.Context, string, string, string) (bool, error) {
+	return true, nil
+}
+func (jobFakeProvider) CreateRelease(context.Context, provider.Release) error { return nil }
+func (jobFakeProvider) EditRelease(context.Context, string, string, string, string) error {
+	return nil
+}
+func (jobFakeProvider) UploadAsset(context.Context, string, string, string, string) error {
+	return nil
+}
+func (f jobFakeProvider) ListAssets(context.Context, string, string, string) ([]string, error) {
+	return f.assets, nil
+}
+func (jobFakeProvider) DownloadAsset(context.Context, string, string, string, string, string) error {
+	return nil
+}
+
+func TestRunJobAttachDryRunStreamsLogs(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	provider.Register("jobfake", func() provider.Provider {
+		return jobFakeProvider{assets: []string{"demo_0.1.0_linux_amd64.tar.gz"}}
+	})
+	repo := t.TempDir()
+	if err := config.SaveProject(repo, config.Project{
+		Name: "demo", Forge: "jobfake", Owner: "o", Repo: "r",
+		Build: config.ProjectBuild{Adapter: "go", Bins: []string{"demo=."}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan Msg, 32)
+	RunJob(context.Background(), JobSpec{
+		Kind: "attach", Project: "demo", Path: repo, Tag: "v0.1.0", Formats: "deb", DryRun: true,
+	}, ch)
+	events := drain(t, ch)
+	if events[len(events)-1].Err != nil {
+		t.Fatalf("attach dry run failed: %v", events[len(events)-1].Err)
+	}
+	var lines []string
+	for _, ev := range events {
+		lines = append(lines, ev.Line)
+	}
+	joined := strings.Join(lines, "\n")
+	for _, want := range []string{
+		"would download demo_0.1.0_linux_amd64.tar.gz",
+		"would build deb for linux_amd64 (demo)",
+		"dry run: edit release v0.1.0 (nothing changed)",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("attach dry-run logs missing %q:\n%s", want, joined)
+		}
 	}
 }
