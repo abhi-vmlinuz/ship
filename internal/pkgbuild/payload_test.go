@@ -85,15 +85,11 @@ func tarEntries(t *testing.T, path string) map[string]struct {
 	Mode int64
 } {
 	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
 	out := map[string]struct {
 		Data []byte
 		Mode int64
 	}{}
-	tr := tar.NewReader(bytes.NewReader(b))
+	tr := tar.NewReader(bytes.NewReader(readArchiveBytes(t, path)))
 	for {
 		hdr, err := tr.Next()
 		if err != nil {
@@ -103,7 +99,7 @@ func tarEntries(t *testing.T, path string) map[string]struct {
 		if _, err := buf.ReadFrom(tr); err != nil {
 			t.Fatal(err)
 		}
-		out[hdr.Name] = struct {
+		out[strings.TrimPrefix(hdr.Name, "./")] = struct {
 			Data []byte
 			Mode int64
 		}{Data: buf.Bytes(), Mode: hdr.Mode}
@@ -359,12 +355,12 @@ func TestBuildXbpsWithPayloadScriptsAndAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := tarEntries(t, p)
-	for _, name := range []string{"./INSTALL", "./REMOVE", "props.plist", "files.plist", "etc/demo/demo.conf"} {
+	for _, name := range []string{"INSTALL", "REMOVE", "props.plist", "files.plist", "etc/demo/demo.conf"} {
 		if _, ok := files[name]; !ok {
 			t.Fatalf("missing %q in xbps archive: %v", name, keys(files))
 		}
 	}
-	inst := files["./INSTALL"]
+	inst := files["INSTALL"]
 	if inst.Mode != 0o755 {
 		t.Fatalf("INSTALL mode = %04o", inst.Mode)
 	}
@@ -379,7 +375,7 @@ func TestBuildXbpsWithPayloadScriptsAndAccounts(t *testing.T) {
 	}
 	filesPlist := string(files["files.plist"].Data)
 	if !strings.Contains(filesPlist, "<key>conf_files</key>") ||
-		!strings.Contains(filesPlist, "<string>etc/demo/demo.conf</string>") {
+		!strings.Contains(filesPlist, "<string>/etc/demo/demo.conf</string>") {
 		t.Fatalf("files.plist missing conf_files entry:\n%s", filesPlist)
 	}
 }

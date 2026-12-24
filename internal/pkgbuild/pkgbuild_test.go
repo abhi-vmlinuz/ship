@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,14 +78,65 @@ func TestDebLayout(t *testing.T) {
 	}
 }
 
-func tarNames(t *testing.T, path string) []string {
+// readArchiveBytes returns the decompressed tar bytes of an archive that may
+// be zstd, gzip or plain tar.
+func readArchiveBytes(t *testing.T, path string) []byte {
 	t.Helper()
-	f, err := os.Open(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	tr := tar.NewReader(f)
+	switch {
+	case len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b:
+		gz, err := gzip.NewReader(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := io.ReadAll(gz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	case len(b) >= 4 && b[0] == 0x28 && b[1] == 0xb5 && b[2] == 0x2f && b[3] == 0xfd:
+		if _, err := exec.LookPath("zstd"); err != nil {
+			t.Skip("zstd not installed to read the archive")
+		}
+		cmd := exec.Command("zstd", "-dc")
+		cmd.Stdin = bytes.NewReader(b)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	default:
+		return b
+	}
+}
+
+// archiveFile returns one entry of an archive, matching names with or without
+// a leading ./.
+func archiveFile(t *testing.T, path, name string) []byte {
+	t.Helper()
+	tr := tar.NewReader(bytes.NewReader(readArchiveBytes(t, path)))
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			break
+		}
+		if strings.TrimPrefix(hdr.Name, "./") == name {
+			b, err := io.ReadAll(tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+	}
+	t.Fatalf("entry %q not found in %s", name, path)
+	return nil
+}
+func tarNames(t *testing.T, path string) []string {
+	t.Helper()
+	tr := tar.NewReader(bytes.NewReader(readArchiveBytes(t, path)))
 	var names []string
 	for {
 		hdr, err := tr.Next()
@@ -119,27 +171,12 @@ func TestXbpsPropsContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, _ := os.Open(p)
-	defer f.Close()
-	tr := tar.NewReader(f)
-	for {
-		hdr, err := tr.Next()
-		if err != nil {
-			break
-		}
-		if hdr.Name == "props.plist" {
-			buf := make([]byte, hdr.Size)
-			tr.Read(buf)
-			s := string(buf)
-			for _, want := range []string{"demo-1.2.3_1", "x86_64", "Me <me@example.com>"} {
-				if !strings.Contains(s, want) {
-					t.Fatalf("props missing %q:\n%s", want, s)
-				}
-			}
-			return
+	s := string(archiveFile(t, p, "props.plist"))
+	for _, want := range []string{"demo-1.2.3_1", "x86_64", "Me &lt;me@example.com&gt;"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("props missing %q:\n%s", want, s)
 		}
 	}
-	t.Fatal("props.plist not found")
 }
 
 func TestRpmBuild(t *testing.T) {
@@ -357,23 +394,9 @@ func TestXbpsIncludesExtras(t *testing.T) {
 			t.Fatalf("missing %q in xbps payload: %s", want, names)
 		}
 	}
-	f, _ := os.Open(p)
-	defer f.Close()
-	tr := tar.NewReader(f)
-	for {
-		hdr, err := tr.Next()
-		if err != nil {
-			t.Fatal("files.plist not found")
-		}
-		if hdr.Name == "files.plist" {
-			buf := make([]byte, hdr.Size)
-			tr.Read(buf)
-			s := string(buf)
-			if !strings.Contains(s, "usr/share/fish/vendor_completions.d/demo.fish") {
-				t.Fatalf("files.plist missing completion:\n%s", s)
-			}
-			break
-		}
+	s := string(archiveFile(t, p, "files.plist"))
+	if !strings.Contains(s, "usr/share/fish/vendor_completions.d/demo.fish") {
+		t.Fatalf("files.plist missing completion:\n%s", s)
 	}
 }
 
@@ -479,5 +502,81 @@ func TestPrereleasePackageVersionsSortBeforeFinal(t *testing.T) {
 		if filepath.Base(p) != "demo-0.1.3~beta.1-1.x86_64.rpm" {
 			t.Fatalf("rpm path = %s", filepath.Base(p))
 		}
+	}
+}
+
+func TestXbpsArchiveIsCompressed(t *testing.T) {
+	p, err := Build("xbps", testInput(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zstd := len(b) >= 4 && b[0] == 0x28 && b[1] == 0xb5 && b[2] == 0x2f && b[3] == 0xfd
+	gz := len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b
+	if !zstd && !gz {
+		t.Fatalf("xbps archive is not compressed (starts %x)", b[:4])
+	}
+}
+
+func TestXbpsGoFallbackMatchesSpec(t *testing.T) {
+	if _, err := exec.LookPath("xbps-rindex"); err != nil {
+		t.Skip("xbps-rindex not installed")
+	}
+	in := testInput(t)
+	in.Homepage = ""
+	in.License = ""
+	in.Description = ""
+	in.Maintainer = ""
+	p, err := buildXbpsGo(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	props := string(archiveFile(t, p, "props.plist"))
+	for _, bad := range []string{"<string></string>", "<key>state</key>", "<key>homepage</key>"} {
+		if strings.Contains(props, bad) {
+			t.Fatalf("props.plist must not contain %q:\n%s", bad, props)
+		}
+	}
+	for _, want := range []string{
+		"<key>installed_size</key>",
+		"<key>version</key>",
+		"<string>1.2.3_1</string>",
+		"<key>license</key>",
+		"<string>Proprietary</string>",
+	} {
+		if !strings.Contains(props, want) {
+			t.Fatalf("props.plist missing %q:\n%s", want, props)
+		}
+	}
+	files := string(archiveFile(t, p, "files.plist"))
+	for _, want := range []string{
+		"<key>dirs</key>",
+		"<string>/usr</string>",
+		"<string>/usr/bin</string>",
+		"<string>/usr/bin/demo</string>",
+		"<key>size</key>",
+	} {
+		if !strings.Contains(files, want) {
+			t.Fatalf("files.plist missing %q:\n%s", want, files)
+		}
+	}
+	if out, err := exec.Command("xbps-rindex", "-a", p).CombinedOutput(); err != nil {
+		t.Fatalf("xbps-rindex rejected the Go-built package: %v: %s", err, out)
+	}
+}
+
+func TestXbpsEscapesXML(t *testing.T) {
+	in := testInput(t)
+	in.Maintainer = "A & B <a@b.c>"
+	p, err := buildXbpsGo(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	props := string(archiveFile(t, p, "props.plist"))
+	if !strings.Contains(props, "A &amp; B &lt;a@b.c&gt;") {
+		t.Fatalf("maintainer not escaped:\n%s", props)
 	}
 }
